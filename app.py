@@ -12,224 +12,315 @@ st.set_page_config(
 )
 
 st.title("📈 INVEST-AI BD")
-st.caption("Bangladesh Stock Market Intelligence")
-
-st.markdown("""
-<style>
-.block-container {
-    padding-top: 1rem;
-    padding-bottom: 2rem;
-}
-[data-testid="stMetric"] {
-    background: rgba(128,128,128,.08);
-    padding: 12px;
-    border-radius: 12px;
-}
-</style>
-""", unsafe_allow_html=True)
-
+st.caption("DSE Market Intelligence | Data validation")
 
 @st.cache_data(ttl=60, show_spinner=False)
-def load_stock_data():
-    from bdshare import get_current_trade_data
-    return get_current_trade_data()
+def load_prices():
+    from bdshare import (
+        get_current_trade_data,
+        get_last_trade_price_data
+    )
 
+    main = get_current_trade_data()
+    fallback = get_last_trade_price_data()
+
+    return main, fallback
 
 @st.cache_data(ttl=300, show_spinner=False)
-def load_market_data():
+def load_market():
     from bdshare import get_market_info
     return get_market_info()
+
+def clean_prices(main, fallback):
+
+    if main is None:
+        main = pd.DataFrame()
+
+    main = main.copy()
+
+    if fallback is None:
+        fallback = pd.DataFrame()
+
+    fallback = fallback.copy()
+
+    if "symbol" not in main.columns:
+        main = pd.DataFrame(columns=["symbol", "ltp"])
+
+    if "symbol" not in fallback.columns:
+        fallback = pd.DataFrame(columns=["symbol", "ltp"])
+
+    for df in [main, fallback]:
+        if not df.empty:
+            df["symbol"] = df["symbol"].astype(str).str.strip()
+
+    for df in [main, fallback]:
+        if "ltp" in df.columns:
+            df["ltp"] = pd.to_numeric(
+                df["ltp"], errors="coerce"
+            )
+
+    if "ltp" not in main.columns:
+        main["ltp"] = pd.NA
+
+    if "ltp" not in fallback.columns:
+        fallback["ltp"] = pd.NA
+
+    # Use fallback LTP only where the main feed
+    # does not contain a valid positive price.
+    fallback_prices = (
+        fallback[["symbol", "ltp"]]
+        .dropna(subset=["symbol"])
+        .drop_duplicates("symbol", keep="last")
+        .rename(columns={"ltp": "fallback_ltp"})
+    )
+
+    result = main.merge(
+        fallback_prices,
+        on="symbol",
+        how="left"
+    )
+
+    result["main_ltp"] = result["ltp"]
+
+    invalid = (
+        result["main_ltp"].isna()
+        | (result["main_ltp"] <= 0)
+    )
+
+    result["ltp"] = result["main_ltp"].where(
+        ~invalid,
+        result["fallback_ltp"]
+    )
+
+    result["price_source"] = "Main feed"
+
+    result.loc[
+        invalid & result["ltp"].notna()
+        & (result["ltp"] > 0),
+        "price_source"
+    ] = "Fallback feed"
+
+    result.loc[
+        result["ltp"].isna() | (result["ltp"] <= 0),
+        "price_source"
+    ] = "Unavailable"
+
+    return result
 
 
 st.subheader("Market Overview")
 
-if st.button("🔄 Refresh DSE Data"):
+if st.button("Refresh DSE Data"):
     st.cache_data.clear()
 
-stock_df = None
-market_df = None
+prices = pd.DataFrame()
+market = pd.DataFrame()
 errors = []
 
-with st.spinner("Connecting to DSE data sources..."):
-    try:
-        stock_df = load_stock_data()
-        if stock_df is None or stock_df.empty:
-            errors.append("Share-price feed returned no records.")
-    except Exception as e:
-        errors.append(f"Share-price feed: {e}")
+with st.spinner("Checking DSE market feeds..."):
 
     try:
-        market_df = load_market_data()
-        if market_df is None or market_df.empty:
-            errors.append("Market-summary feed returned no records.")
+        main, fallback = load_prices()
+        prices = clean_prices(main, fallback)
     except Exception as e:
-        errors.append(f"Market-summary feed: {e}")
+        errors.append("Price feed error: " + str(e))
+
+    try:
+        market = load_market()
+    except Exception as e:
+        errors.append("Market history error: " + str(e))
 
 
-if stock_df is not None and not stock_df.empty:
+if not prices.empty:
 
-    st.success(
-        f"Share-price feed connected: {len(stock_df)} records returned."
+    valid = prices[
+        prices["ltp"].notna() & (prices["ltp"] > 0)
+    ]
+
+    a, b, c = st.columns(3)
+
+    a.metric("Instruments returned", len(prices))
+
+    b.metric("Valid prices", len(valid))
+
+    c.metric(
+        "Price coverage",
+        f"{len(valid)/len(prices)*100:.1f}%"
     )
 
     st.caption(
-        "Data retrieved: " +
-        datetime.now(ZoneInfo("Asia/Dhaka")).strftime(
-            "%d %b %Y, %I:%M:%S %p"
-        ) + " Bangladesh time"
+        "Retrieved: " +
+        datetime.now(
+            ZoneInfo("Asia/Dhaka")
+        ).strftime("%d %b %Y, %I:%M:%S %p")
+        + " Bangladesh time"
     )
 
-    required = ["symbol", "ltp", "change", "volume"]
-
-    missing = [c for c in required if c not in stock_df.columns]
-
-    if missing:
-        st.warning("Unexpected data format. Missing columns: " + ", ".join(missing))
+    if valid.empty:
+        st.error(
+            "No verified positive prices available. "
+            "Do not use this feed for trading."
+        )
     else:
-        stock_df = stock_df.copy()
-
-        for col in ["ltp", "change", "volume", "value"]:
-            if col in stock_df.columns:
-                stock_df[col] = pd.to_numeric(
-                    stock_df[col], errors="coerce"
-                )
-
-        a, b, c = st.columns(3)
-
-        a.metric("Listed instruments returned", len(stock_df))
-
-        if "value" in stock_df.columns:
-            turnover = stock_df["value"].sum()
-            b.metric("Aggregate traded value", f"{turnover:,.2f}")
-        else:
-            b.metric("Aggregate traded value", "Unavailable")
-
-        positive = (stock_df["change"] > 0).sum()
-        negative = (stock_df["change"] < 0).sum()
-
-        c.metric("Advancers / Decliners", f"{positive} / {negative}")
-
-        st.divider()
-
-        st.subheader("DSE Stock Screener")
-
-        search = st.text_input(
-            "Search company or trading symbol",
-            placeholder="Example: GP, BATBC, BRACBANK"
+        st.success(
+            f"{len(valid)} instruments have positive prices."
         )
 
-        filtered = stock_df.copy()
+    st.divider()
+    st.subheader("DSE Stock Screener")
 
-        if search:
-            filtered = filtered[
-                filtered["symbol"].astype(str).str.contains(
-                    search, case=False, na=False
-                )
-            ]
+    search = st.text_input(
+        "Search company or symbol",
+        placeholder="Example: GP, BATBC, BRACBANK"
+    )
 
-        columns = [
-            c for c in [
-                "symbol", "ltp", "high", "low",
-                "close", "ycp", "change",
-                "trade", "value", "volume"
-            ] if c in filtered.columns
+    view = prices.copy()
+
+    if search:
+        view = view[
+            view["symbol"].str.contains(
+                search, case=False, na=False
+            )
         ]
 
-        st.dataframe(
-            filtered[columns],
-            use_container_width=True,
-            hide_index=True
-        )
-
-        st.subheader("Individual Stock Research")
-
-        symbols = sorted(
-            stock_df["symbol"].dropna().astype(str).unique()
-        )
-
-        selected = st.selectbox("Select a stock", symbols)
-
-        selected_row = stock_df[
-            stock_df["symbol"].astype(str) == selected
-        ]
-
-        if not selected_row.empty:
-            row = selected_row.iloc[0]
-
-            x, y, z = st.columns(3)
-
-            if "ltp" in row:
-                x.metric("Last traded price", row["ltp"])
-
-            if "change" in row:
-                y.metric("Price change", row["change"])
-
-            if "volume" in row:
-                z.metric("Volume", f"{row['volume']:,.0f}")
-
-else:
-    st.error("Unable to retrieve share-price data.")
-    st.info("Please retry later. No sample prices will be presented as live data.")
-
-
-st.divider()
-st.subheader("DSE Market History")
-
-if market_df is not None and not market_df.empty:
-
-    st.success("Market-summary data retrieved.")
+    display_cols = [
+        c for c in [
+            "symbol", "ltp", "high", "low",
+            "close", "ycp", "change",
+            "trade", "value", "volume",
+            "price_source"
+        ] if c in view.columns
+    ]
 
     st.dataframe(
-        market_df.tail(10),
+        view[display_cols],
         use_container_width=True,
         hide_index=True
     )
 
-    index_col = next(
-        (c for c in market_df.columns if "DSEX" in str(c).upper()),
-        None
+    st.divider()
+    st.subheader("Individual Stock Research")
+
+    available = sorted(
+        valid["symbol"].dropna().unique().tolist()
     )
 
-    date_col = next(
-        (c for c in market_df.columns if "DATE" in str(c).upper()),
-        None
-    )
+    if available:
 
-    if index_col and date_col:
-        chart_df = market_df.copy()
-        chart_df[date_col] = pd.to_datetime(
-            chart_df[date_col], errors="coerce"
+        selected = st.selectbox(
+            "Select a company",
+            available
         )
-        chart_df[index_col] = pd.to_numeric(
-            chart_df[index_col], errors="coerce"
-        )
-        chart_df = chart_df.dropna(
-            subset=[date_col, index_col]
-        ).sort_values(date_col)
 
-        if not chart_df.empty:
-            fig = px.line(
-                chart_df,
-                x=date_col,
-                y=index_col,
-                title="DSEX Historical Trend"
-            )
-            st.plotly_chart(fig, use_container_width=True)
+        row = valid[
+            valid["symbol"] == selected
+        ].iloc[0]
+
+        x, y, z = st.columns(3)
+
+        x.metric("Last traded price", f"{row['ltp']:,.2f}")
+
+        if "change" in row and pd.notna(row["change"]):
+            y.metric("Price change", f"{row['change']:,.2f}")
+        else:
+            y.metric("Price change", "Unavailable")
+
+        if "volume" in row and pd.notna(row["volume"]):
+            z.metric("Volume", f"{row['volume']:,.0f}")
+        else:
+            z.metric("Volume", "Unavailable")
+
+        st.caption("Price source: " + row["price_source"])
 
 else:
-    st.warning("DSE market history is currently unavailable.")
-
-
-if errors:
-    with st.expander("Data connection diagnostics"):
-        for error in errors:
-            st.write(error)
+    st.error("Price data is unavailable.")
+    st.warning("No sample prices will be substituted.")
 
 
 st.divider()
+st.subheader("DSE Historical Market Analysis")
+
+if market is not None and not market.empty:
+
+    st.success(
+        f"Historical market records: {len(market)}"
+    )
+
+    st.dataframe(
+        market,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    date_col = next(
+        (c for c in market.columns
+         if str(c).strip().lower() == "date"),
+        None
+    )
+
+    index_col = next(
+        (c for c in market.columns
+         if "dsex index" in str(c).lower()),
+        None
+    )
+
+    if date_col and index_col:
+
+        chart = market.copy()
+
+        chart[date_col] = pd.to_datetime(
+            chart[date_col], errors="coerce",
+            dayfirst=True
+        )
+
+        chart[index_col] = pd.to_numeric(
+            chart[index_col], errors="coerce"
+        )
+
+        chart = chart.dropna(
+            subset=[date_col, index_col]
+        ).sort_values(date_col)
+
+        if not chart.empty:
+
+            fig = px.line(
+                chart,
+                x=date_col,
+                y=index_col,
+                title="DSEX Historical Index"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+else:
+    st.warning("Historical market information unavailable.")
+
+if errors:
+    with st.expander("Technical diagnostics"):
+        for error in errors:
+            st.write(error)
+
+st.divider()
+st.subheader("Data Quality Report")
+
+if not prices.empty:
+
+    if "price_source" in prices.columns:
+        st.write(
+            prices["price_source"].value_counts()
+        )
+
+    st.caption(
+        "Positive price does not by itself prove that "
+        "the price is current. Exchange session date, "
+        "source timestamp and trading status must "
+        "also be validated."
+    )
 
 st.caption(
-    "INVEST-AI BD | Phase 2 | DSE data validation in progress. "
-    "Retrieved data is not independently guaranteed to be real-time. "
-    "Verify market prices before trading."
+    "INVEST-AI BD | Phase 2 | Data validation mode. "
+    "Not an automated buy/sell recommendation system."
 )
