@@ -156,8 +156,14 @@ if not prices.empty:
                         f"Latest exchange date in history: {latest:%d %b %Y} "
                         f"({(today - latest).days} calendar days ago)"
                     )
-            st.dataframe(history.head(5), use_container_width=True,
-                         hide_index=True)
+            st.write("Historical data columns:", list(history.columns))
+
+            st.dataframe(
+                history.head(5),
+                use_container_width=True,
+                hide_index=True
+            )
+
 else:
     st.error("Price data is unavailable. No sample prices are substituted.")
 
