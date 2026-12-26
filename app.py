@@ -963,8 +963,10 @@ if entry_price > 0:
 
 import time
 
+import time
+
 # ============================================================
-# MULTI-MODEL AI COMPARISON (Upgraded: structured JSON + self-consistency + consensus)
+# MULTI-MODEL AI COMPARISON (Upgraded, free-tier safe)
 # ============================================================
 
 AI_PROVIDERS = {
@@ -974,6 +976,7 @@ AI_PROVIDERS = {
         "default_model": "openai/gpt-oss-120b",
         "role": "technical momentum analyst",
         "samples": 1,
+        "rows": 18,
     },
     "Groq-20B": {
         "secret": "GROQ_COMPARE_API_KEY",
@@ -981,13 +984,15 @@ AI_PROVIDERS = {
         "default_model": "openai/gpt-oss-20b",
         "role": "liquidity and risk analyst",
         "samples": 1,
+        "rows": 18,
     },
     "OpenRouter-Llama": {
         "secret": "OPENROUTER_API_KEY",
         "model_secret": "OPENROUTER_MODEL",
         "default_model": "meta-llama/llama-3.3-70b-instruct:free",
         "role": "value and fundamentals analyst",
-        "samples": 2,
+        "samples": 1,
+        "rows": 25,
     },
     "Gemini": {
         "secret": "GEMINI_API_KEY",
@@ -995,18 +1000,35 @@ AI_PROVIDERS = {
         "default_model": "gemini-3.5-flash-lite",
         "role": "contrarian risk analyst",
         "samples": 2,
+        "rows": 25,
     },
 }
 
 CONFIDENCE_WEIGHT = {"high": 0.9, "medium": 0.6, "low": 0.3}
 
 
+def _extract_json_block(text):
+    """Strip markdown fences and extract first {...} JSON block."""
+    if not text:
+        return None
+    t = str(text).strip()
+    # Remove ```json ... ``` fences
+    t = re.sub(r"^```(?:json)?\s*", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\s*```$", "", t)
+    start = t.find("{")
+    end = t.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return t[start:end + 1]
+    return t
+
+
 def _parse_json_picks(text, known_symbols):
     picks = []
     if not text:
         return picks
+    block = _extract_json_block(text)
     try:
-        data = json.loads(text)
+        data = json.loads(block)
         raw_picks = data.get("picks", data if isinstance(data, list) else [])
         for i, item in enumerate(raw_picks[:5], start=1):
             sym = str(item.get("symbol", "")).upper().strip()
@@ -1023,6 +1045,7 @@ def _parse_json_picks(text, known_symbols):
     except Exception:
         pass
 
+    # Regex fallback
     upper = str(text).upper()
     found = []
     for sym in known_symbols:
@@ -1049,30 +1072,32 @@ def _parse_json_picks(text, known_symbols):
 
 def _build_structured_prompt(role, candidate_payload):
     return (
-        f"You are a cautious Bangladesh DSE {role}. "
-        "Review the candidate list below and select UP TO FIVE stocks ONLY from this list. "
-        "Do not invent symbols or external facts.\n\n"
-        "Return ONLY a valid JSON object with this exact schema:\n"
-        "{\n"
-        '  "picks": [\n'
-        '    {"symbol": "TICKER", "rank": 1, "confidence": "high|medium|low", '
-        '"rationale": "one sentence", "key_risk": "one sentence"}\n'
-        "  ],\n"
-        '  "reviewed_rows": 35,\n'
-        '  "disclaimer": "Research only, not a buy/sell instruction."\n'
-        "}\n\n"
+        "Select UP TO FIVE stocks ONLY from the supplied candidate list. "
+        "Return ONLY valid JSON (no markdown, no prose) with this exact shape:\n"
+        '{"picks":[{"symbol":"TICKER","rank":1,"confidence":"high|medium|low",'
+        '"rationale":"one sentence","key_risk":"one sentence"}],'
+        '"reviewed_rows":18,"disclaimer":"Research only, not a buy/sell instruction."}\n'
         "Candidate data:\n" + json.dumps(candidate_payload, ensure_ascii=False, default=str)
     )
 
 
-def _call_with_samples(provider, api_key, model, prompt, samples):
+def _strict_json_system(role):
+    return (
+        f"You are a cautious Bangladesh DSE {role}. Use only supplied data. Never invent facts. "
+        "Respond with raw JSON only. Do not wrap in markdown fences. Do not add text before or after JSON."
+    )
+
+
+def _call_with_samples(provider, api_key, model, prompt, samples, system_msg=None):
     results = []
-    for i in range(max(1, samples)):
+    for _ in range(max(1, samples)):
         try:
-            ans = stock_helpers.call_provider(provider, api_key, model, prompt, timeout=90)
-            results.append(ans)
+            ans = stock_helpers.call_provider(
+                provider, api_key, model, prompt, timeout=90, system_msg=system_msg
+            )
+            results.append(("ok", ans))
         except Exception as exc:
-            results.append(f"__ERROR__: {exc}")
+            results.append(("err", f"{type(exc).__name__}: {exc}"))
         if samples > 1:
             time.sleep(1.5)
     return results
@@ -1110,9 +1135,8 @@ def render_five_model_comparison():
             c for c in ["Rank", "Symbol", "score", "rating", "rsi", "return_5d", "return_20d"]
             if c in ranking_df.columns
         ]
-        max_rows = 35
-        candidate_payload = (
-            ranking_df.head(max_rows)[compact_cols]
+        full_payload = (
+            ranking_df[compact_cols]
             .round(2)
             .replace({np.nan: None})
             .to_dict(orient="records")
@@ -1124,20 +1148,30 @@ def render_five_model_comparison():
         for idx, (name, cfg) in enumerate(AI_PROVIDERS.items(), start=1):
             key = ready[name]
             if not key:
-                outputs[name] = {"status": "Not configured", "text": "API key not configured.", "picks": []}
+                outputs[name] = {
+                    "status": "Not configured",
+                    "text": "Add API key to Streamlit Secrets.",
+                    "picks": [],
+                }
+                progress_ai.progress(idx / len(AI_PROVIDERS))
                 continue
 
             model = _secret_value(cfg["model_secret"], cfg["default_model"])
-            prompt = _build_structured_prompt(cfg["role"], candidate_payload)
-            texts = _call_with_samples(name, key, model, prompt, cfg.get("samples", 1))
+            n_rows = cfg.get("rows", 20)
+            payload = full_payload[:n_rows]
+            prompt = _build_structured_prompt(cfg["role"], payload)
+            sys_msg = _strict_json_system(cfg["role"])
+
+            results = _call_with_samples(name, key, model, prompt, cfg.get("samples", 1), system_msg=sys_msg)
+            ok_texts = [t for st_code, t in results if st_code == "ok"]
+            err_texts = [t for st_code, t in results if st_code == "err"]
 
             symbol_votes = {}
             known = ranking_df["Symbol"].astype(str).str.upper().tolist()
-            for txt in texts:
+            for txt in ok_texts:
                 for p in _parse_json_picks(txt, known):
                     sym = p["symbol"]
-                    symbol_votes.setdefault(sym, {"count": 0, "ranks": [], "confidence": [], "rationale": "", "key_risk": ""})
-                    symbol_votes[sym]["count"] += 1
+                    symbol_votes.setdefault(sym, {"ranks": [], "confidence": [], "rationale": "", "key_risk": ""})
                     symbol_votes[sym]["ranks"].append(p["rank"])
                     symbol_votes[sym]["confidence"].append(p["confidence"])
                     if p["rationale"] and not symbol_votes[sym]["rationale"]:
@@ -1160,9 +1194,15 @@ def render_five_model_comparison():
             merged_picks.sort(key=lambda x: x["rank"])
             merged_picks = merged_picks[:5]
 
+            if ok_texts:
+                status = f"Completed · {model}"
+            else:
+                err_short = err_texts[0][:160] if err_texts else "Unknown error"
+                status = f"Request failed: {err_short}"
+
             outputs[name] = {
-                "status": f"Completed · {model}" if any(not t.startswith("__ERROR__") for t in texts) else "Request failed",
-                "text": "\n\n---\n\n".join(texts),
+                "status": status,
+                "text": "\n\n---\n\n".join(ok_texts if ok_texts else err_texts),
                 "picks": merged_picks,
             }
             progress_ai.progress(idx / len(AI_PROVIDERS))
@@ -1177,7 +1217,7 @@ def render_five_model_comparison():
     for name, result in outputs.items():
         if not result:
             continue
-        with st.expander(f"{name} · {result.get('status', '')}", expanded=False):
+        with st.expander(f"{name} · {result.get('status', '')}", expanded=result.get("status", "").startswith("Request failed")):
             st.markdown(result.get("text", ""))
 
     st.markdown("---")
@@ -1200,7 +1240,7 @@ def render_five_model_comparison():
     if rows:
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
     else:
-        st.info("No structured picks parsed. Check raw model answers above.")
+        st.info("No structured picks parsed. Expand the model boxes above to see raw replies or exact error.")
 
     st.markdown("#### Consensus ranking (weighted by rank + confidence)")
     if consensus_map:
@@ -1233,7 +1273,7 @@ def render_five_model_comparison():
         else:
             run_id = db.save_ai_run(
                 models=",".join(completed.keys()),
-                rows_sent=35,
+                rows_sent=20,
                 note="Upgraded structured multi-model comparison",
             )
             pred_rows = []
@@ -1241,7 +1281,7 @@ def render_five_model_comparison():
                 for p in res.get("picks", []):
                     pred_rows.append({
                         "model": name,
-                        "rank": p["rank"],
+                        "rank": int(round(float(p["rank"]))),
                         "symbol": p["symbol"],
                         "remark": f"{p['rationale']} | Risk: {p['key_risk']} | Conf: {p['confidence']}",
                     })
