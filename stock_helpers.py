@@ -820,13 +820,15 @@ def _extract_error(response):
     return (response.text or "").strip()[:350]
 
 
-def call_provider(provider, api_key, model, prompt, timeout=90):
-    system_msg = (
-        "You are a cautious Bangladesh DSE equity research analyst. Use only supplied data. "
-        "Never invent facts. Return five ranked candidate symbols from the supplied list, "
-        "with concise rationale, key risk, and confidence. Clearly say this is research, "
-        "not a buy/sell instruction."
-    )
+def call_provider(provider, api_key, model, prompt, timeout=90, system_msg=None):
+    if system_msg is None:
+        system_msg = (
+            "You are a cautious Bangladesh DSE equity research analyst. Use only supplied data. "
+            "Never invent facts. Return five ranked candidate symbols from the supplied list, "
+            "with concise rationale, key risk, and confidence. Clearly say this is research, "
+            "not a buy/sell instruction."
+        )
+
     if provider in ("ChatGPT", "Grok", "DeepSeek", "Groq", "OpenRouter"):
         endpoints = {
             "ChatGPT": "https://api.openai.com/v1/chat/completions",
@@ -843,12 +845,14 @@ def call_provider(provider, api_key, model, prompt, timeout=90):
         payload = {
             "model": model,
             "messages": [{"role": "system", "content": system_msg}, {"role": "user", "content": prompt}],
+            "max_tokens": 1200,
         }
         try:
             resp = requests.post(url, headers=headers, json={**payload, "temperature": 0.2}, timeout=timeout)
         except requests.RequestException as exc:
             raise RuntimeError(f"Network error: {exc}")
         if resp.status_code == 400 and ("temperature" in resp.text.lower() or "max_tokens" in resp.text.lower()):
+            payload.pop("max_tokens", None)
             resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
         if resp.status_code >= 400:
             raise RuntimeError(f"HTTP {resp.status_code}: {_extract_error(resp)}")
@@ -858,7 +862,7 @@ def call_provider(provider, api_key, model, prompt, timeout=90):
         url = "https://api.anthropic.com/v1/messages"
         headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
         payload = {
-            "model": model, "max_tokens": 1800, "temperature": 0.2,
+            "model": model, "max_tokens": 1200, "temperature": 0.2,
             "system": system_msg, "messages": [{"role": "user", "content": prompt}],
         }
         try:
@@ -874,7 +878,7 @@ def call_provider(provider, api_key, model, prompt, timeout=90):
         payload = {
             "systemInstruction": {"parts": [{"text": system_msg}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1800},
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1200},
         }
         try:
             resp = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=timeout)
@@ -886,7 +890,6 @@ def call_provider(provider, api_key, model, prompt, timeout=90):
         return "\n".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"] if "text" in p)
 
     raise ValueError(f"Unsupported provider: {provider}")
-
 
 def test_provider(provider, api_key, model):
     actual = "Groq" if str(provider).startswith("Groq") else ("OpenRouter" if str(provider).startswith("OpenRouter") else provider)
