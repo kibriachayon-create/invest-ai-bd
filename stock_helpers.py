@@ -553,7 +553,7 @@ def render_news_cards(news_df, symbol=""):
 
 
 # ============================================================
-# StockNow-style Market Overview widgets
+# StockNow-style Market Overview widgets (with value fallback)
 # ============================================================
 
 def render_market_summary_strip(prices_df, market_info=None):
@@ -562,8 +562,15 @@ def render_market_summary_strip(prices_df, market_info=None):
         return
 
     trade_sum = to_num(df["trade"]).sum() if "trade" in df.columns else np.nan
-    value_sum = to_num(df["value"]).sum() if "value" in df.columns else np.nan
     vol_sum = to_num(df["volume"]).sum() if "volume" in df.columns else np.nan
+
+    if "value" in df.columns:
+        val_s = to_num(df["value"])
+        if val_s.fillna(0).sum() <= 0 and "ltp" in df.columns and "volume" in df.columns:
+            val_s = to_num(df["ltp"]).fillna(0) * to_num(df["volume"]).fillna(0)
+        value_sum = val_s.sum()
+    else:
+        value_sum = np.nan
 
     if "change" in df.columns:
         chg = to_num(df["change"])
@@ -619,23 +626,30 @@ def render_market_summary_strip(prices_df, market_info=None):
 
 def render_sector_heatmap(prices_df, sector_map=None):
     df = prices_df.copy()
-    if df.empty or "change" not in df.columns or "symbol" not in df.columns:
+    if df.empty or "symbol" not in df.columns:
         return
-    df["change_num"] = to_num(df["change"])
     df["ltp_num"] = to_num(df["ltp"])
     df["ycp_num"] = to_num(df["ycp"]) if "ycp" in df.columns else np.nan
-    df["value_num"] = to_num(df["value"]).fillna(0) if "value" in df.columns else 0.0
+    df["change_num"] = to_num(df["change"]) if "change" in df.columns else np.nan
     df["change_pct"] = np.where(
         df["ycp_num"].notna() & (df["ycp_num"] > 0),
         df["change_num"] / df["ycp_num"] * 100,
         df["change_num"],
-    )
+    ).fillna(0.0)
+
+    df["value_num"] = to_num(df["value"]).fillna(0) if "value" in df.columns else 0.0
+    if "volume" in df.columns:
+        vol_fallback = to_num(df["volume"]).fillna(0) * df["ltp_num"].fillna(0)
+        df["value_num"] = np.where(df["value_num"] > 0, df["value_num"], vol_fallback)
 
     sector_map = sector_map or {}
     df["Sector"] = df["symbol"].map(lambda s: sector_map.get(str(s).upper(), "Others"))
     df = df[df["value_num"] > 0].copy()
     if df.empty:
-        return
+        df = prices_df.copy()
+        df["Sector"] = df["symbol"].map(lambda s: sector_map.get(str(s).upper(), "Others"))
+        df["change_pct"] = 0.0
+        df["value_num"] = 1.0
 
     df["Label"] = df["symbol"].astype(str) + "<br>" + df["change_pct"].map(lambda x: f"{x:+.2f}%" if pd.notna(x) else "")
     fig = px.treemap(
@@ -755,8 +769,10 @@ def render_circuit_halt_and_events(prices_df, news_df=None):
         if not df.empty:
             bdf = df.copy()
             bdf["value_num"] = to_num(bdf["value"]) if "value" in bdf.columns else 0.0
-            bdf["trade_num"] = to_num(bdf["trade"]) if "trade" in bdf.columns else 0.0
             bdf["vol_num"] = to_num(bdf["volume"]) if "volume" in bdf.columns else 0.0
+            bdf["trade_num"] = to_num(bdf["trade"]) if "trade" in bdf.columns else 0.0
+            calc_val = bdf["ltp_num"].fillna(0) * bdf["vol_num"].fillna(0)
+            bdf["value_num"] = np.where(bdf["value_num"] > 0, bdf["value_num"], calc_val)
             bdf = bdf[bdf["value_num"] > 0].sort_values("value_num", ascending=False).head(12)
             if not bdf.empty:
                 rows = [{
