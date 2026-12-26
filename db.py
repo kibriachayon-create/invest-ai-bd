@@ -1,27 +1,98 @@
+# db.py
 import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import date
 from typing import Optional
 
+try:
+    import streamlit as st
+except Exception:
+    st = None
+
+
+def _secret(name, default=""):
+    try:
+        if st is not None:
+            return st.secrets.get(name, default) or default
+    except Exception:
+        pass
+    return os.getenv(name, default)
+
+
+DATABASE_URL = str(_secret("DATABASE_URL", "")).strip()
+IS_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 DB_PATH = os.getenv("INVEST_DB_PATH", "invest_ai.db")
+
+
+class _Cursor:
+    def __init__(self, cur, is_pg):
+        self._cur = cur
+        self._is_pg = is_pg
+
+    def fetchall(self):
+        rows = self._cur.fetchall()
+        return [dict(r) for r in rows]
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        return dict(row) if row else None
+
+    @property
+    def lastrowid(self):
+        return getattr(self._cur, "lastrowid", None)
+
+
+class _Conn:
+    def __init__(self, raw, is_pg):
+        self.raw = raw
+        self.is_pg = is_pg
+
+    def execute(self, sql, params=()):
+        if self.is_pg:
+            sql = sql.replace("?", "%s")
+        cur = self.raw.cursor()
+        cur.execute(sql, params)
+        return _Cursor(cur, self.is_pg)
+
+    def commit(self):
+        self.raw.commit()
+
+    def rollback(self):
+        self.raw.rollback()
+
+    def close(self):
+        self.raw.close()
 
 
 @contextmanager
 def get_conn():
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+    if IS_POSTGRES:
+        import psycopg2
+        import psycopg2.extras
+        raw = psycopg2.connect(
+            DATABASE_URL,
+            connect_timeout=10,
+            cursor_factory=psycopg2.extras.RealDictCursor,
+        )
+        conn = _Conn(raw, True)
+    else:
+        raw = sqlite3.connect(DB_PATH, check_same_thread=False)
+        raw.row_factory = sqlite3.Row
+        conn = _Conn(raw, False)
     try:
         yield conn
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
 
 def init_db():
-    with get_conn() as conn:
-        conn.executescript("""
-        CREATE TABLE IF NOT EXISTS transactions (
+    sqlite_ddl = [
+        """CREATE TABLE IF NOT EXISTS transactions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             symbol TEXT NOT NULL,
             side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
@@ -31,14 +102,14 @@ def init_db():
             fees REAL DEFAULT 0,
             note TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE IF NOT EXISTS watchlist (
+        )""",
+        """CREATE TABLE IF NOT EXISTS watchlist (
             symbol TEXT PRIMARY KEY,
             target_price REAL,
             reason TEXT,
             added_date TEXT DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE IF NOT EXISTS snapshots (
+        )""",
+        """CREATE TABLE IF NOT EXISTS snapshots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             snap_date TEXT NOT NULL,
             total_cost REAL,
@@ -46,18 +117,89 @@ def init_db():
             unrealized_pl REAL,
             realized_pl REAL,
             UNIQUE(snap_date)
-        );
-        """)
+        )""",
+        """CREATE TABLE IF NOT EXISTS ai_predictions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            pred_date TEXT NOT NULL,
+            model TEXT NOT NULL,
+            rank INTEGER,
+            symbol TEXT NOT NULL,
+            remark TEXT,
+            run_id INTEGER,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(pred_date, model, symbol)
+        )""",
+        """CREATE TABLE IF NOT EXISTS ai_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            models TEXT,
+            rows_sent INTEGER,
+            note TEXT
+        )""",
+    ]
+
+    pg_ddl = [
+        """CREATE TABLE IF NOT EXISTS transactions (
+            id SERIAL PRIMARY KEY,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
+            trade_date TEXT NOT NULL,
+            price DOUBLE PRECISION NOT NULL,
+            quantity DOUBLE PRECISION NOT NULL,
+            fees DOUBLE PRECISION DEFAULT 0,
+            note TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""",
+        """CREATE TABLE IF NOT EXISTS watchlist (
+            symbol TEXT PRIMARY KEY,
+            target_price DOUBLE PRECISION,
+            reason TEXT,
+            added_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""",
+        """CREATE TABLE IF NOT EXISTS snapshots (
+            id SERIAL PRIMARY KEY,
+            snap_date TEXT NOT NULL,
+            total_cost DOUBLE PRECISION,
+            market_value DOUBLE PRECISION,
+            unrealized_pl DOUBLE PRECISION,
+            realized_pl DOUBLE PRECISION,
+            UNIQUE(snap_date)
+        )""",
+        """CREATE TABLE IF NOT EXISTS ai_predictions (
+            id SERIAL PRIMARY KEY,
+            pred_date TEXT NOT NULL,
+            model TEXT NOT NULL,
+            rank INTEGER,
+            symbol TEXT NOT NULL,
+            remark TEXT,
+            run_id INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(pred_date, model, symbol)
+        )""",
+        """CREATE TABLE IF NOT EXISTS ai_runs (
+            id SERIAL PRIMARY KEY,
+            run_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            models TEXT,
+            rows_sent INTEGER,
+            note TEXT
+        )""",
+    ]
+
+    with get_conn() as conn:
+        for stmt in (pg_ddl if IS_POSTGRES else sqlite_ddl):
+            conn.execute(stmt)
 
 
 def add_transaction(symbol, side, trade_date, price, quantity, fees=0.0, note=""):
+    sql = """INSERT INTO transactions
+             (symbol, side, trade_date, price, quantity, fees, note)
+             VALUES (?,?,?,?,?,?,?)"""
+    params = (symbol.upper(), side.upper(), trade_date, price, quantity, fees, note)
     with get_conn() as conn:
-        cur = conn.execute(
-            """INSERT INTO transactions
-               (symbol, side, trade_date, price, quantity, fees, note)
-               VALUES (?,?,?,?,?,?,?)""",
-            (symbol.upper(), side.upper(), trade_date, price, quantity, fees, note),
-        )
+        if IS_POSTGRES:
+            row = conn.execute(sql + " RETURNING id", params).fetchone()
+            return row["id"] if row else None
+        cur = conn.execute(sql, params)
         return cur.lastrowid
 
 
@@ -72,7 +214,7 @@ def list_transactions(symbol: Optional[str] = None):
             rows = conn.execute(
                 "SELECT * FROM transactions ORDER BY trade_date, id"
             ).fetchall()
-        return [dict(r) for r in rows]
+        return rows
 
 
 def delete_transaction(tx_id: int):
@@ -102,7 +244,7 @@ def list_watch():
         rows = conn.execute(
             "SELECT * FROM watchlist ORDER BY added_date DESC"
         ).fetchall()
-        return [dict(r) for r in rows]
+        return rows
 
 
 def compute_holdings():
@@ -178,8 +320,13 @@ def save_snapshot(summary: dict):
                  market_value=excluded.market_value,
                  unrealized_pl=excluded.unrealized_pl,
                  realized_pl=excluded.realized_pl""",
-            (today, summary["total_cost"], summary["total_market_value"],
-             summary["total_unrealized_pl"], summary["total_realized_pl"]),
+            (
+                today,
+                summary["total_cost"],
+                summary["total_market_value"],
+                summary["total_unrealized_pl"],
+                summary["total_realized_pl"],
+            ),
         )
 
 
@@ -188,4 +335,77 @@ def equity_curve():
         rows = conn.execute(
             "SELECT snap_date, market_value FROM snapshots ORDER BY snap_date"
         ).fetchall()
-        return [dict(r) for r in rows]
+        return rows
+
+
+def save_ai_run(models="", rows_sent=0, note=""):
+    with get_conn() as conn:
+        if IS_POSTGRES:
+            row = conn.execute(
+                "INSERT INTO ai_runs (models, rows_sent, note) VALUES (?,?,?) RETURNING id",
+                (models, rows_sent, note),
+            ).fetchone()
+            return row["id"] if row else None
+        cur = conn.execute(
+            "INSERT INTO ai_runs (models, rows_sent, note) VALUES (?,?,?)",
+            (models, rows_sent, note),
+        )
+        return cur.lastrowid
+
+
+def save_ai_predictions(pred_date, rows, run_id=None):
+    if not rows:
+        return 0
+    models = sorted({str(r.get("model")) for r in rows if r.get("model")})
+    with get_conn() as conn:
+        for m in models:
+            conn.execute(
+                "DELETE FROM ai_predictions WHERE pred_date=? AND model=?",
+                (pred_date, m),
+            )
+        for r in rows:
+            params = (
+                pred_date,
+                r.get("model"),
+                r.get("rank"),
+                str(r.get("symbol", "")).upper(),
+                str(r.get("remark", ""))[:400],
+                run_id,
+            )
+            if IS_POSTGRES:
+                conn.execute(
+                    """INSERT INTO ai_predictions
+                       (pred_date, model, rank, symbol, remark, run_id)
+                       VALUES (?,?,?,?,?,?)
+                       ON CONFLICT (pred_date, model, symbol) DO NOTHING""",
+                    params,
+                )
+            else:
+                conn.execute(
+                    """INSERT OR IGNORE INTO ai_predictions
+                       (pred_date, model, rank, symbol, remark, run_id)
+                       VALUES (?,?,?,?,?,?)""",
+                    params,
+                )
+    return len(rows)
+
+
+def list_ai_predictions(pred_date=None):
+    with get_conn() as conn:
+        if pred_date:
+            rows = conn.execute(
+                "SELECT * FROM ai_predictions WHERE pred_date=? ORDER BY model, rank",
+                (pred_date,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM ai_predictions ORDER BY pred_date DESC, model, rank"
+            ).fetchall()
+        return rows
+
+
+def list_ai_runs():
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM ai_runs ORDER BY run_at DESC"
+        ).fetchall()
