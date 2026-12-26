@@ -5,30 +5,82 @@ from datetime import date
 
 import db
 from risk import check_risk_rules
+from bdshare import get_current_trade_data, get_last_trade_price_data
 
 db.init_db()
 
 st.set_page_config(page_title="Portfolio", layout="wide")
 st.title("💼 Portfolio")
-st.write("Connected to Postgres:", db.IS_POSTGRES)
-price_lookup = st.session_state.get("price_lookup", {})
+
+if db.IS_POSTGRES:
+    st.caption("✅ Connected to Supabase Postgres (data persists across reboots)")
+else:
+    st.caption("⚠️ Using local SQLite (data will disappear on reboot)")
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_symbols_and_prices():
+    """Fetch live DSE symbols/prices directly, so Portfolio works even if Dashboard wasn't opened."""
+    frames = []
+    for fn in (get_current_trade_data, get_last_trade_price_data):
+        try:
+            df = fn()
+            if isinstance(df, pd.DataFrame) and not df.empty:
+                df = df.copy()
+                df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
+                sym_col = next((c for c in df.columns if "symbol" in c or "code" in c), None)
+                ltp_col = next((c for c in df.columns if c in ("ltp", "close", "price", "last_trade_price")), None)
+                if sym_col and ltp_col:
+                    sub = df[[sym_col, ltp_col]].rename(columns={sym_col: "symbol", ltp_col: "ltp"})
+                    frames.append(sub)
+        except Exception:
+            pass
+    if not frames:
+        return {}
+    merged = pd.concat(frames, ignore_index=True)
+    merged["symbol"] = merged["symbol"].astype(str).str.upper().str.strip()
+    merged["ltp"] = pd.to_numeric(merged["ltp"], errors="coerce")
+    merged = merged[merged["ltp"].notna() & (merged["ltp"] > 0)]
+    merged = merged.drop_duplicates("symbol", keep="last")
+    return dict(zip(merged["symbol"], merged["ltp"]))
+
+
+# Use prices from main app if present; otherwise fetch directly
+price_lookup = st.session_state.get("price_lookup") or {}
+if not price_lookup:
+    with st.spinner("Loading live DSE prices..."):
+        price_lookup = load_symbols_and_prices()
+        st.session_state["price_lookup"] = price_lookup
 
 st.subheader("Add transaction")
 
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    available_symbols = sorted(price_lookup.keys()) if price_lookup else []
+    available_symbols = sorted(price_lookup.keys())
     if available_symbols:
-        symbol = st.selectbox("DSE symbol", available_symbols, index=0)
+        # Searchable dropdown: click and type 'GP' to filter
+        symbol = st.selectbox(
+            "DSE symbol (type to search)",
+            available_symbols,
+            index=0,
+            help="Click the box and start typing a symbol, e.g. GP",
+        )
     else:
         symbol = st.text_input("DSE symbol (e.g. GP)").upper().strip()
-        st.caption("Open the main Dashboard first to load live prices and enable symbol selection.")
+        st.caption("No live symbols available — enter manually.")
+
 with c2:
     side = st.selectbox("Action", ["BUY", "SELL"])
 with c3:
     qty = st.number_input("Quantity", min_value=1, value=1, step=1)
 with c4:
-    price = st.number_input("Price (BDT)", min_value=0.0, value=0.0, step=0.1)
+    default_price = float(price_lookup.get(symbol, 0.0)) if symbol else 0.0
+    price = st.number_input(
+        "Price (BDT)",
+        min_value=0.0,
+        value=round(default_price, 2),
+        step=0.1,
+    )
 
 fees = st.number_input("Fees (optional)", min_value=0.0, value=0.0, step=0.1)
 trade_date = st.date_input("Trade date", date.today())
@@ -53,7 +105,10 @@ if summary["rows"]:
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Total cost", f"{summary['total_cost']:,.2f}")
     k2.metric("Market value", f"{summary['total_market_value']:,.2f}")
-    k3.metric("Unrealized P/L", f"{summary['total_unrealized_pl']:,.2f}" if summary['total_unrealized_pl'] is not None else "—")
+    k3.metric(
+        "Unrealized P/L",
+        f"{summary['total_unrealized_pl']:,.2f}" if summary["total_unrealized_pl"] is not None else "—",
+    )
     k4.metric("Realized P/L", f"{summary['total_realized_pl']:,.2f}")
 
     if st.button("📸 Save today's snapshot"):
