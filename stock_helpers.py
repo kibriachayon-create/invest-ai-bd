@@ -625,29 +625,38 @@ def render_market_summary_strip(prices_df, market_info=None):
 
 
 def render_sector_heatmap(prices_df, sector_map=None):
-    df = prices_df.copy()
-    if df.empty or "symbol" not in df.columns:
+    if not isinstance(prices_df, pd.DataFrame) or prices_df.empty or "symbol" not in prices_df.columns:
         return
 
-    df["ltp_num"] = to_num(df["ltp"])
-    df["ycp_num"] = to_num(df["ycp"]) if "ycp" in df.columns else np.nan
-    df["change_num"] = to_num(df["change"]) if "change" in df.columns else np.nan
+    df = prices_df.copy()
 
-    # FIX: np.where returns ndarray — wrap in pd.Series before .fillna()
-    raw_change_pct = np.where(
-        df["ycp_num"].notna() & (df["ycp_num"] > 0),
-        df["change_num"] / df["ycp_num"] * 100,
-        df["change_num"],
-    )
-    df["change_pct"] = pd.Series(raw_change_pct, index=df.index).fillna(0.0)
+    # Ensure required numeric columns exist as Series
+    for col in ["ltp", "ycp", "change", "value", "volume"]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+        else:
+            df[col] = np.nan
 
-    df["value_num"] = to_num(df["value"]).fillna(0) if "value" in df.columns else 0.0
-    if "volume" in df.columns:
-        vol_fallback = to_num(df["volume"]).fillna(0) * df["ltp_num"].fillna(0)
-        df["value_num"] = np.where(df["value_num"] > 0, df["value_num"], vol_fallback)
+    df["ltp_num"] = df["ltp"]
+    df["ycp_num"] = df["ycp"]
+    df["change_num"] = df["change"]
+
+    # Safe change_pct calculation without chained .notna() on possibly scalar columns
+    valid_ycp = df["ycp_num"].notna() & (df["ycp_num"] > 0)
+    change_pct = df["change_num"].copy()
+    if valid_ycp.any():
+        change_pct = change_pct.where(~valid_ycp, (df["change_num"] / df["ycp_num"] * 100))
+    df["change_pct"] = pd.to_numeric(change_pct, errors="coerce").fillna(0.0)
+
+    # Value fallback: ltp * volume when value is 0 or missing
+    df["value_num"] = df["value"].fillna(0.0)
+    vol_fallback = df["volume"].fillna(0.0) * df["ltp_num"].fillna(0.0)
+    df["value_num"] = df["value_num"].where(df["value_num"] > 0, vol_fallback)
+    df["value_num"] = df["value_num"].fillna(0.0)
 
     sector_map = sector_map or {}
     df["Sector"] = df["symbol"].map(lambda s: sector_map.get(str(s).upper(), "Others"))
+
     df = df[df["value_num"] > 0].copy()
     if df.empty:
         df = prices_df.copy()
@@ -655,9 +664,15 @@ def render_sector_heatmap(prices_df, sector_map=None):
         df["change_pct"] = 0.0
         df["value_num"] = 1.0
 
-    df["Label"] = df["symbol"].astype(str) + "<br>" + df["change_pct"].map(lambda x: f"{x:+.2f}%" if pd.notna(x) else "")
+    df["Label"] = df["symbol"].astype(str) + "<br>" + df["change_pct"].map(
+        lambda x: f"{x:+.2f}%" if pd.notna(x) else ""
+    )
+
     fig = px.treemap(
-        df, path=["Sector", "Label"], values="value_num", color="change_pct",
+        df,
+        path=["Sector", "Label"],
+        values="value_num",
+        color="change_pct",
         color_continuous_scale=[(0.0, "#ea3943"), (0.5, "#374151"), (1.0, "#16c784")],
         color_continuous_midpoint=0.0,
         hover_data={"symbol": True, "ltp_num": True, "change_pct": True, "value_num": True},
@@ -672,7 +687,6 @@ def render_sector_heatmap(prices_df, sector_map=None):
     )
     fig.update_traces(textfont=dict(size=11, color="#ffffff"), marker=dict(line=dict(width=1, color="#000000")))
     st.plotly_chart(fig, use_container_width=True)
-
 
 def render_sector_stacked_bars(prices_df, sector_map=None, category_map=None):
     df = prices_df.copy()
