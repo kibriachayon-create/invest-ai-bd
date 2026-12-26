@@ -160,6 +160,17 @@ def init_db():
             rows_count INTEGER,
             results_json TEXT
         )""",
+        """CREATE TABLE IF NOT EXISTS ai_advice_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_at TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            model TEXT,
+            action TEXT,
+            confidence TEXT,
+            score REAL,
+            advice_text TEXT,
+            raw_json TEXT
+        )""",
     ]
 
     pg_ddl = [
@@ -223,6 +234,17 @@ def init_db():
             company_count INTEGER,
             rows_count INTEGER,
             results_json TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS ai_advice_runs (
+            id SERIAL PRIMARY KEY,
+            run_at TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            model TEXT,
+            action TEXT,
+            confidence TEXT,
+            score DOUBLE PRECISION,
+            advice_text TEXT,
+            raw_json TEXT
         )""",
     ]
 
@@ -458,7 +480,7 @@ def list_ai_runs():
         ).fetchall()
 
 
-# ---------- technical ranking runs (new) ----------
+# ---------- technical ranking runs ----------
 
 def save_technical_ranking_run(
     run_at,
@@ -535,7 +557,7 @@ def list_technical_ranking_runs(limit=15):
         ).fetchall()
 
 
-# ---------- ownership scan runs (new) ----------
+# ---------- ownership scan runs ----------
 
 def save_ownership_scan_run(run_at, company_count, rows_count, ownership_df):
     results_json = "[]"
@@ -584,5 +606,76 @@ def list_ownership_scan_runs(limit=15):
         return conn.execute(
             f"""SELECT id, run_at, company_count, rows_count
                 FROM ownership_scan_runs
+                ORDER BY id DESC LIMIT {int(limit)}"""
+        ).fetchall()
+
+
+# ---------- AI advice (persistent, timestamped) ----------
+
+def save_ai_advice(
+    run_at,
+    symbol,
+    model,
+    action,
+    confidence,
+    score,
+    advice_text,
+    raw_json="",
+):
+    params = (
+        run_at,
+        str(symbol).upper(),
+        model,
+        action,
+        confidence,
+        score,
+        advice_text,
+        raw_json,
+    )
+    with get_conn() as conn:
+        if IS_POSTGRES:
+            row = conn.execute(
+                """INSERT INTO ai_advice_runs
+                   (run_at, symbol, model, action, confidence, score, advice_text, raw_json)
+                   VALUES (?,?,?,?,?,?,?,?) RETURNING id""",
+                params,
+            ).fetchone()
+            return row["id"] if row else None
+        cur = conn.execute(
+            """INSERT INTO ai_advice_runs
+               (run_at, symbol, model, action, confidence, score, advice_text, raw_json)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            params,
+        )
+        return cur.lastrowid
+
+
+def get_latest_ai_advice(symbol=None):
+    with get_conn() as conn:
+        if symbol:
+            return conn.execute(
+                """SELECT * FROM ai_advice_runs
+                   WHERE symbol=?
+                   ORDER BY id DESC LIMIT 1""",
+                (str(symbol).upper(),),
+            ).fetchone()
+        return conn.execute(
+            "SELECT * FROM ai_advice_runs ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+
+
+def list_ai_advice(symbol=None, limit=20):
+    with get_conn() as conn:
+        if symbol:
+            return conn.execute(
+                f"""SELECT id, run_at, symbol, model, action, confidence, score
+                    FROM ai_advice_runs
+                    WHERE symbol=?
+                    ORDER BY id DESC LIMIT {int(limit)}""",
+                (str(symbol).upper(),),
+            ).fetchall()
+        return conn.execute(
+            f"""SELECT id, run_at, symbol, model, action, confidence, score
+                FROM ai_advice_runs
                 ORDER BY id DESC LIMIT {int(limit)}"""
         ).fetchall()
