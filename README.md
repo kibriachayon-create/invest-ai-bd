@@ -46,3 +46,23 @@ Optional model overrides: `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `XAI_MODEL`, `DEEPS
 `pip install -r requirements.txt` then `streamlit run app.py`.
 
 Educational research only. Historical indicators are backward-looking, not forecasts or buy/sell instructions.
+## Portfolio assistant (v4.2)
+
+New pages:
+- `pages/5_Portfolio.py` — transaction ledger, holdings, unrealized/realized P/L,
+  equity curve, risk rules, portfolio-aware AI prompt.
+- `pages/6_Watchlist.py` — persistent watchlist (survives session).
+
+New modules:
+- `db.py` — SQLite storage (transactions, watchlist, snapshots).
+- `risk.py` — concentration + stop-loss checks.
+- `ai_context.py` — injects portfolio summary into AI prompts.
+
+### Persistence note
+SQLite file `invest_ai.db` is wiped on Streamlit Cloud redeploy.
+For long-term storage, set `INVEST_DB_PATH` to a mounted volume or swap
+`get_conn()` in `db.py` to Postgres (Supabase free tier).
+
+### Price feed
+The Portfolio page reads `st.session_state["price_lookup"]`.
+Populate it in your data-fetch code before navigating to the page.
