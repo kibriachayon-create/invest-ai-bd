@@ -25,7 +25,7 @@ def now_dhaka():
     return datetime.now(DHAKA)
 
 
-APP_VERSION = "4.5.0"
+APP_VERSION = "4.6.0"
 HISTORY_DAYS = 550
 DEFAULT_RANKING_LIMIT = 50
 FRESHNESS_DAYS = 5
@@ -151,15 +151,10 @@ def normalize_live_prices(df):
     if df.empty:
         return pd.DataFrame(columns=["symbol", "ltp"])
     aliases = {
-        "trading_code": "symbol",
-        "code": "symbol",
-        "last_trade_price": "ltp",
-        "last_price": "ltp",
-        "last_traded_price": "ltp",
-        "last": "ltp",
-        "total_trade": "trade",
-        "total_value": "value",
-        "total_volume": "volume",
+        "trading_code": "symbol", "code": "symbol",
+        "last_trade_price": "ltp", "last_price": "ltp",
+        "last_traded_price": "ltp", "last": "ltp",
+        "total_trade": "trade", "total_value": "value", "total_volume": "volume",
     }
     df = df.rename(columns={k: v for k, v in aliases.items() if k in df.columns})
     if "symbol" not in df.columns:
@@ -249,13 +244,9 @@ def normalize_history(raw, symbol):
     df = df.dropna(subset=["date"]).copy()
     df["date"] = df["date"].dt.tz_localize(None).dt.normalize()
     aliases = {
-        "trading_code": "symbol",
-        "code": "symbol",
-        "last_trade_price": "ltp",
-        "last_price": "ltp",
-        "total_trade": "trade",
-        "total_value": "value",
-        "total_volume": "volume",
+        "trading_code": "symbol", "code": "symbol",
+        "last_trade_price": "ltp", "last_price": "ltp",
+        "total_trade": "trade", "total_value": "value", "total_volume": "volume",
     }
     df = df.rename(columns={k: v for k, v in aliases.items() if k in df.columns})
     for col in ["open", "high", "low", "close", "ltp", "ycp", "volume", "trade", "value"]:
@@ -699,22 +690,73 @@ if not market_df.empty:
 else:
     st.info("Market summary history is currently unavailable.")
 
-# ---------------------- 02 Technical research (on demand only) ----------------------
+
+# ---------------------- Helper loaders for saved DB runs ----------------------
+
+def _load_ranking_run_into_state(row):
+    if not row:
+        return False
+    try:
+        ranking_json = row.get("ranking_json") or "[]"
+        ranking_df = pd.read_json(ranking_json) if ranking_json and ranking_json != "[]" else pd.DataFrame()
+    except Exception:
+        ranking_df = pd.DataFrame()
+    try:
+        diagnostics = json.loads(row.get("diagnostics_json") or "{}")
+    except Exception:
+        diagnostics = {}
+    try:
+        diag_rows = json.loads(row.get("diagnostic_rows_json") or "[]")
+    except Exception:
+        diag_rows = []
+    st.session_state["ranking_cache"] = ranking_df
+    st.session_state["diagnostics_cache"] = diagnostics
+    st.session_state["diagnostic_rows_cache"] = diag_rows
+    st.session_state["ranking_method_cache"] = row.get("ranking_method") or ranking_method
+    st.session_state["ranking_run_at_cache"] = row.get("run_at") or ""
+    st.session_state["ranking_run_id_cache"] = row.get("id")
+    return True
+
+
+def _load_ownership_run_into_state(row):
+    if not row:
+        return False
+    try:
+        results_json = row.get("results_json") or "[]"
+        df = pd.read_json(results_json) if results_json and results_json != "[]" else pd.DataFrame()
+    except Exception:
+        df = pd.DataFrame()
+    st.session_state["ownership_scan_df"] = df
+    st.session_state["ownership_scan_run_at"] = row.get("run_at") or ""
+    st.session_state["ownership_scan_run_id"] = row.get("id")
+    return True
+
+
+# ---------------------- 02 Technical research (on demand + persisted) ----------------------
 
 st.subheader("02  ·  Technical research & stock ranking")
 
-if "ranking_cache" not in st.session_state:
-    st.session_state["ranking_cache"] = None
-if "diagnostics_cache" not in st.session_state:
-    st.session_state["diagnostics_cache"] = None
-if "diagnostic_rows_cache" not in st.session_state:
-    st.session_state["diagnostic_rows_cache"] = []
-if "history_cache_state" not in st.session_state:
-    st.session_state["history_cache_state"] = {}
-if "selected_symbols_cache" not in st.session_state:
-    st.session_state["selected_symbols_cache"] = []
-if "ranking_method_cache" not in st.session_state:
-    st.session_state["ranking_method_cache"] = ranking_method
+for _k, _v in [
+    ("ranking_cache", None),
+    ("diagnostics_cache", None),
+    ("diagnostic_rows_cache", []),
+    ("history_cache_state", {}),
+    ("selected_symbols_cache", []),
+    ("ranking_method_cache", ranking_method),
+    ("ranking_run_at_cache", ""),
+    ("ranking_run_id_cache", None),
+]:
+    if _k not in st.session_state:
+        st.session_state[_k] = _v
+
+# Auto-restore latest saved technical ranking from DB on page load
+if st.session_state["ranking_cache"] is None:
+    try:
+        latest_saved = db.get_latest_technical_ranking_run()
+        if latest_saved:
+            _load_ranking_run_into_state(latest_saved)
+    except Exception:
+        pass
 
 run_ranking_btn = st.button(
     "🚀 Run Technical Ranking Now (Full DSE Universe)",
@@ -862,12 +904,29 @@ if should_run_ranking:
         ).reset_index(drop=True)
         ranking.insert(0, "Rank", np.arange(1, len(ranking) + 1))
 
+    run_at_str = now_dhaka().strftime("%Y-%m-%d %H:%M:%S")
     st.session_state["ranking_cache"] = ranking
     st.session_state["diagnostics_cache"] = diagnostics
     st.session_state["diagnostic_rows_cache"] = diagnostic_rows
     st.session_state["history_cache_state"] = history_cache
     st.session_state["selected_symbols_cache"] = selected_symbols
     st.session_state["ranking_method_cache"] = ranking_method
+    st.session_state["ranking_run_at_cache"] = run_at_str
+
+    try:
+        new_id = db.save_technical_ranking_run(
+            run_at=run_at_str,
+            ranking_method=ranking_method,
+            selected_count=len(selected_symbols),
+            successful_count=diagnostics.get("successful_analysis", 0),
+            diagnostics=diagnostics,
+            diagnostic_rows=diagnostic_rows,
+            ranking_df=ranking,
+        )
+        st.session_state["ranking_run_id_cache"] = new_id
+        st.success(f"✅ Technical ranking completed & saved to database at **{run_at_str}** (Dhaka time).")
+    except Exception as exc:
+        st.warning(f"Ranking completed but could not save to database: {exc}")
 
 ranking = st.session_state["ranking_cache"]
 diagnostics = st.session_state["diagnostics_cache"]
@@ -875,23 +934,25 @@ diagnostic_rows = st.session_state["diagnostic_rows_cache"]
 history_cache = st.session_state["history_cache_state"]
 selected_symbols = st.session_state["selected_symbols_cache"]
 ranking_method = st.session_state["ranking_method_cache"]
+ranking_run_at = st.session_state.get("ranking_run_at_cache", "")
 
 if ranking is None:
     st.info(
-        "Technical ranking has not been run in this session. "
-        "Click **🚀 Run Technical Ranking Now** above when you are ready."
+        "Technical ranking has not been run or saved yet. "
+        "Click **🚀 Run Technical Ranking Now** above to run full DSE analysis."
     )
 else:
-    st.success("Showing cached technical ranking for this session. Click 🚀 Run Technical Ranking Now to refresh.")
+    if ranking_run_at:
+        st.info(f"📅 Previous completed technical ranking generated at: **{ranking_run_at}** (Dhaka time).")
 
     st.markdown("#### Historical data diagnostics")
     dcols = st.columns(6)
-    dcols[0].metric("Successful analysis", diagnostics["successful_analysis"])
-    dcols[1].metric("No history", diagnostics["no_historical_data"])
-    dcols[2].metric("Stale history", diagnostics["stale_historical_data"])
-    dcols[3].metric("Future dates", diagnostics["future_dates"])
-    dcols[4].metric("Insufficient data", diagnostics["insufficient_technical_data"])
-    dcols[5].metric("History errors", diagnostics["history_errors"])
+    dcols[0].metric("Successful analysis", diagnostics.get("successful_analysis", 0))
+    dcols[1].metric("No history", diagnostics.get("no_historical_data", 0))
+    dcols[2].metric("Stale history", diagnostics.get("stale_historical_data", 0))
+    dcols[3].metric("Future dates", diagnostics.get("future_dates", 0))
+    dcols[4].metric("Insufficient data", diagnostics.get("insufficient_technical_data", 0))
+    dcols[5].metric("History errors", diagnostics.get("history_errors", 0))
 
     with st.expander("Full diagnostics report", expanded=False):
         st.json(diagnostics)
@@ -931,6 +992,32 @@ else:
             file_name=f"invest_ai_bd_ranking_{now_dhaka().date().isoformat()}.csv",
             mime="text/csv",
         )
+
+    with st.expander("🕘 Previous saved technical ranking runs", expanded=False):
+        try:
+            runs = db.list_technical_ranking_runs(15)
+        except Exception as exc:
+            runs = []
+            st.caption(f"Could not list previous runs: {exc}")
+        if runs:
+            run_df = pd.DataFrame(runs)
+            st.dataframe(run_df, use_container_width=True, hide_index=True)
+            options = {
+                f"#{r['id']} · {r['run_at']} · {r.get('successful_count', '')} stocks": r["id"]
+                for r in runs
+            }
+            selected_label = st.selectbox(
+                "Load a previous technical ranking run",
+                list(options.keys()),
+                key="load_prev_ranking_run_select",
+            )
+            if st.button("Load selected technical ranking run", key="load_prev_ranking_run_btn"):
+                row = db.get_technical_ranking_run_by_id(options[selected_label])
+                if _load_ranking_run_into_state(row):
+                    st.success(f"Loaded ranking from {row.get('run_at')}")
+                    st.rerun()
+        else:
+            st.caption("No saved technical ranking runs yet.")
 
 # ---------------------- 03 Instrument research ----------------------
 
@@ -1048,7 +1135,8 @@ if selected_symbol:
                     st.write(section_name)
                     st.dataframe(section_df, use_container_width=True, hide_index=True)
 
-# ---------------------- 04 Ownership scanner ----------------------
+
+# ---------------------- 04 Ownership scanner (persisted + timestamped) ----------------------
 
 st.divider()
 st.subheader("04 · Shareholding movement scanner")
@@ -1058,6 +1146,22 @@ st.caption(
     "and foreign holdings are treated as positive; public holding change is "
     "displayed but not scored."
 )
+
+if "ownership_scan_df" not in st.session_state:
+    st.session_state["ownership_scan_df"] = None
+if "ownership_scan_run_at" not in st.session_state:
+    st.session_state["ownership_scan_run_at"] = ""
+if "ownership_scan_run_id" not in st.session_state:
+    st.session_state["ownership_scan_run_id"] = None
+
+# Auto-restore latest saved ownership scan from DB on page load
+if st.session_state["ownership_scan_df"] is None:
+    try:
+        latest_own = db.get_latest_ownership_scan_run()
+        if latest_own:
+            _load_ownership_run_into_state(latest_own)
+    except Exception:
+        pass
 
 if st.button("Scan DSE universe for ownership changes", key="ownership_scan_button", use_container_width=True):
     from ownership import find_shareholding_changes
@@ -1097,25 +1201,72 @@ if st.button("Scan DSE universe for ownership changes", key="ownership_scan_butt
         ownership_df = pd.DataFrame(ownership_rows)
         ownership_df = ownership_df.sort_values(
             ["Core positive count", "Symbol"], ascending=[False, True]
-        )
+        ).reset_index(drop=True)
         ownership_df.insert(0, "Rank", np.arange(1, len(ownership_df) + 1))
-        st.success(
-            f"Found shareholding-change data for {ownership_df['Symbol'].nunique()} companies."
-        )
-        display_cols = [c for c in ownership_df.columns if c != "Core positive count"]
-        st.dataframe(ownership_df[display_cols], use_container_width=True, hide_index=True)
-        st.download_button(
-            "Download ownership movement scan CSV",
-            ownership_df.to_csv(index=False).encode("utf-8-sig"),
-            file_name=f"invest_ai_bd_ownership_changes_{now_dhaka().date().isoformat()}.csv",
-            mime="text/csv",
-        )
+        run_at_str = now_dhaka().strftime("%Y-%m-%d %H:%M:%S")
+        display_df = ownership_df.drop(columns=["Core positive count"], errors="ignore")
+        st.session_state["ownership_scan_df"] = display_df
+        st.session_state["ownership_scan_run_at"] = run_at_str
+        try:
+            new_id = db.save_ownership_scan_run(
+                run_at_str,
+                ownership_df["Symbol"].nunique(),
+                len(ownership_df),
+                display_df,
+            )
+            st.session_state["ownership_scan_run_id"] = new_id
+        except Exception as exc:
+            st.warning(f"Scan completed but could not save to database: {exc}")
+        st.rerun()
     else:
         st.warning(
             "No shareholding tables with at least two date rows were found. "
             "Some companies may only publish a single-period snapshot; run the "
             "scan again after the next disclosure."
         )
+
+own_df = st.session_state.get("ownership_scan_df")
+own_run_at = st.session_state.get("ownership_scan_run_at", "")
+
+if isinstance(own_df, pd.DataFrame) and not own_df.empty:
+    if own_run_at:
+        st.info(f"📅 Last completed shareholding movement scan: **{own_run_at}** (Dhaka time).")
+    st.success(f"Showing saved shareholding movement scan ({len(own_df)} rows).")
+    st.dataframe(own_df, use_container_width=True, hide_index=True)
+    st.download_button(
+        "Download ownership movement scan CSV",
+        own_df.to_csv(index=False).encode("utf-8-sig"),
+        file_name=f"invest_ai_bd_ownership_changes_{now_dhaka().date().isoformat()}.csv",
+        mime="text/csv",
+        key="download_ownership_saved",
+    )
+
+    with st.expander("🕘 Previous saved ownership scans", expanded=False):
+        try:
+            own_runs = db.list_ownership_scan_runs(15)
+        except Exception as exc:
+            own_runs = []
+            st.caption(f"Could not list previous scans: {exc}")
+        if own_runs:
+            st.dataframe(pd.DataFrame(own_runs), use_container_width=True, hide_index=True)
+            options = {
+                f"#{r['id']} · {r['run_at']} · {r.get('rows_count', '')} rows": r["id"]
+                for r in own_runs
+            }
+            selected_label = st.selectbox(
+                "Load a previous ownership scan",
+                list(options.keys()),
+                key="load_prev_ownership_select",
+            )
+            if st.button("Load selected ownership scan", key="load_prev_ownership_btn"):
+                row = db.get_ownership_scan_run_by_id(options[selected_label])
+                if _load_ownership_run_into_state(row):
+                    st.success(f"Loaded ownership scan from {row.get('run_at')}")
+                    st.rerun()
+        else:
+            st.caption("No saved ownership scans yet.")
+else:
+    st.caption("No saved ownership movement scan yet. Click the button above to run the first scan.")
 
 # ---------------------- 05 Live market watch ----------------------
 
@@ -1201,6 +1352,7 @@ def build_ai_market_context():
         "app": "INVEST-AI BD",
         "market_status_reported_by_source": str(market_status),
         "retrieved_at_dhaka": now_dhaka().isoformat(),
+        "technical_ranking_generated_at": ranking_run_at,
         "price_time_warning": (
             "BDShare feed does not provide actual exchange trade date/time. "
             "Current trade feed is source-labelled only, not timestamp-verified. "
@@ -1624,7 +1776,6 @@ def render_five_model_comparison():
                         hide_index=True,
                     )
 
-            # Save to Supabase (Item 1)
             st.markdown("---")
             st.markdown("##### 💾 Save model picks to database (Supabase)")
             if st.button(
