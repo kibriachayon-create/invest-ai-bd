@@ -13,7 +13,7 @@ from bdshare import (
     get_news,
 )
 
-st.set_page_config(page_title="Stock Research & Fundamentals", layout="wide")
+st.set_page_config(page_title="Stock Chart, Fundamentals & News", layout="wide")
 
 st.markdown("""
 <style>
@@ -35,8 +35,8 @@ h1, h2, h3, h4 { color: #ffffff !important; }
 </style>
 """, unsafe_allow_html=True)
 
-st.title("📊 Stock Research & Fundamentals")
-st.caption("Chart, technical indicators, profile, fundamentals, shareholding, price table, seasonality and news — all in one place.")
+st.title("📊 Stock Chart, Fundamentals & News")
+st.caption("All-in-one StockNow-style page: multi-panel chart, indicators, fundamentals, company profile, shareholding, price table, seasonality and news.")
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -82,7 +82,6 @@ def load_history(symbol, start_str, end_str):
             return pd.DataFrame()
         df = df.dropna(subset=["date", "close"]).sort_values("date").reset_index(drop=True)
 
-        # Basic indicators
         close = df["close"].astype(float)
         df["SMA20"] = close.rolling(20, min_periods=10).mean()
         df["SMA50"] = close.rolling(50, min_periods=20).mean()
@@ -170,46 +169,42 @@ if not hist.empty:
     c3.metric("Volume vs 20D Avg", f"{vol_ratio:.1f}x" if pd.notna(vol_ratio) else "—")
     c4.metric("Trading Days", f"{len(hist)}")
 
-    # --- Multi-panel StockNow-style chart ---
+    # 1) Multi-panel StockNow-style chart
     stock_helpers.render_candlestick(symbol, hist)
+    st.divider()
 
-    # --- Tabs for Fundamentals, Shareholding, Price Table, Seasonality ---
-    tab1, tab2, tab3, tab4 = st.tabs(
-        ["Fundamentals & Profile", "Shareholding", "Price Table & Seasonality", "News & Events"]
-    )
-
-    with tab1:
-        if details is not None:
-            stock_helpers.render_fundamentals(
-                details,
-                pe_norm if not pe_norm.empty else None,
-                symbol,
-                hist,
-            )
-        else:
-            st.info("Company details unavailable.")
-
-    with tab2:
-        if details is not None:
-            stock_helpers.render_shareholding(details)
-        else:
-            st.info("Shareholding data unavailable.")
-
-    with tab3:
-        stock_helpers.render_price_table(hist, 90)
+    # 2) Fundamentals + Company Profile + Address
+    if details is not None:
+        stock_helpers.render_fundamentals(
+            details,
+            pe_norm if not pe_norm.empty else None,
+            symbol,
+            hist,
+        )
         st.divider()
-        stock_helpers.render_seasonality(hist)
 
-    with tab4:
-        if not news_df.empty:
-            # Filter by symbol if column exists
-            ncols = [str(c).lower() for c in news_df.columns]
-            if any("symbol" in c for c in ncols):
-                sym_col = next(c for c in news_df.columns if "symbol" in str(c).lower())
-                filtered = news_df[news_df[sym_col].astype(str).str.upper().str.contains(symbol, na=False)]
-                if not filtered.empty:
-                    news_df = filtered
-        stock_helpers.render_news_cards(news_df, symbol)
+        # 3) Shareholding Breakdown
+        stock_helpers.render_shareholding(details)
+        st.divider()
+    else:
+        st.info("Company details unavailable.")
+
+    # 4) Price Table + Seasonality
+    stock_helpers.render_price_table(hist, 90)
+    st.divider()
+    stock_helpers.render_seasonality(hist)
+    st.divider()
+
+    # 5) News & Announcements
+    st.subheader(f"📰 News & Announcements for {symbol}")
+    if not news_df.empty:
+        ncols = [str(c).lower() for c in news_df.columns]
+        if any("symbol" in c for c in ncols):
+            sym_col = next(c for c in news_df.columns if "symbol" in str(c).lower())
+            filtered = news_df[news_df[sym_col].astype(str).str.upper().str.contains(symbol, na=False)]
+            if not filtered.empty:
+                news_df = filtered
+    stock_helpers.render_news_cards(news_df, symbol)
 
 else:
     st.warning(f"No historical data found for {symbol}.")
