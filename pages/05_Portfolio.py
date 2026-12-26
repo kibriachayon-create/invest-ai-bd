@@ -17,7 +17,12 @@ st.subheader("Add transaction")
 
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    symbol = st.text_input("DSE symbol (e.g. GP)").upper().strip()
+    available_symbols = sorted(price_lookup.keys()) if price_lookup else []
+    if available_symbols:
+        symbol = st.selectbox("DSE symbol", available_symbols, index=0)
+    else:
+        symbol = st.text_input("DSE symbol (e.g. GP)").upper().strip()
+        st.caption("Open the main Dashboard first to load live prices and enable symbol selection.")
 with c2:
     side = st.selectbox("Action", ["BUY", "SELL"])
 with c3:
