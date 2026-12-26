@@ -4,12 +4,23 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 try:
     import streamlit as st
 except Exception:
     st = None
+
+DHAKA = ZoneInfo("Asia/Dhaka")
+
+
+def today_dhaka():
+    return datetime.now(DHAKA).date()
+
+
+def now_dhaka_str():
+    return datetime.now(DHAKA).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _secret(name, default=""):
@@ -378,7 +389,7 @@ def portfolio_summary(price_lookup: dict) -> dict:
 
 
 def save_snapshot(summary: dict):
-    today = date.today().isoformat()
+    today = today_dhaka().isoformat()
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO snapshots (snap_date, total_cost, market_value, unrealized_pl, realized_pl)
