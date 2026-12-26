@@ -1099,13 +1099,16 @@ def render_five_model_comparison():
 render_five_model_comparison()
 
 # ============================================================
-# PRIVATE AI RESEARCH DESK
+# PRIVATE AI RESEARCH DESK  (Upgraded - DSE Investment Genius)
 # ============================================================
 
 st.divider()
 st.subheader("Private AI Research Desk")
+st.caption("Powered by DSE Investment Genius · Educational research only")
+
 api_key = _read_app_secret("GROQ_API_KEY")
 assistant_password = _read_app_secret("AI_ASSISTANT_PASSWORD")
+
 if not api_key or not assistant_password:
     st.warning("Add GROQ_API_KEY and AI_ASSISTANT_PASSWORD in Streamlit Secrets.")
 else:
@@ -1130,31 +1133,142 @@ else:
             st.session_state.ai_assistant_messages = []
             st.rerun()
 
+        # ---------- Display chat history ----------
         for message in st.session_state.ai_assistant_messages:
             with st.chat_message(message["role"]):
                 st.markdown(message["content"])
 
-        user_prompt = st.chat_input("Ask about rankings, RSI, MACD, risk signals...")
+        # ---------- Chat input ----------
+        user_prompt = st.chat_input("Ask anything about rankings, stocks, risk, portfolio, sectors...")
+
         if user_prompt:
-            st.session_state.ai_assistant_messages.append({"role": "user", "content": user_prompt[:3000]})
+            # Truncate very long user input
+            clean_prompt = user_prompt.strip()[:3500]
+            st.session_state.ai_assistant_messages.append({"role": "user", "content": clean_prompt})
+
             with st.chat_message("user"):
-                st.markdown(user_prompt[:3000])
+                st.markdown(clean_prompt)
+
+            # ==================================================
+            # BUILD RICH CONTEXT
+            # ==================================================
             ranking_df = ranking if isinstance(ranking, pd.DataFrame) else pd.DataFrame()
-            context = {"retrieved_at_dhaka": now_dhaka().isoformat(), "selected_symbol": selected_symbol, "ranking_top_15": json.loads(ranking_df.head(15).to_json(orient="records")) if not ranking_df.empty else []}
-            system_prompt = "You are the private research assistant inside INVEST-AI BD. Use ONLY supplied context. Never invent facts. Educational research only.\n\nCONTEXT:\n" + json.dumps(context, default=str)
-            chat_messages = [{"role": "system", "content": system_prompt}] + st.session_state.ai_assistant_messages[-10:]
+
+            # Market summary (safe)
+            market_summary = {}
+            try:
+                if isinstance(prices, pd.DataFrame) and not prices.empty:
+                    trade_sum = stock_helpers.to_num(prices["trade"]).sum() if "trade" in prices.columns else None
+                    vol_sum = stock_helpers.to_num(prices["volume"]).sum() if "volume" in prices.columns else None
+                    val_sum = stock_helpers.to_num(prices["value"]).sum() if "value" in prices.columns else None
+                    chg = stock_helpers.to_num(prices["change"]) if "change" in prices.columns else pd.Series(dtype=float)
+                    market_summary = {
+                        "total_trades": int(trade_sum) if pd.notna(trade_sum) else None,
+                        "total_volume_cr": round(float(vol_sum) / 1e7, 2) if pd.notna(vol_sum) else None,
+                        "total_value_cr": round(float(val_sum) / 1e7, 2) if pd.notna(val_sum) else None,
+                        "advanced": int((chg > 0).sum()),
+                        "declined": int((chg < 0).sum()),
+                        "unchanged": int((chg == 0).sum()),
+                    }
+            except Exception:
+                pass
+
+            # Ranking top 20 (compact)
+            ranking_top = []
+            if not ranking_df.empty:
+                cols = [c for c in ["Rank", "Symbol", "score", "rating", "rsi", "return_5d", "return_20d", "close"] if c in ranking_df.columns]
+                ranking_top = ranking_df.head(20)[cols].round(2).replace({np.nan: None}).to_dict(orient="records")
+
+            # Selected stock quick metrics
+            selected_info = {"symbol": selected_symbol}
+            try:
+                if selected_symbol and isinstance(selected_history, pd.DataFrame) and not selected_history.empty:
+                    last = selected_history.iloc[-1]
+                    selected_info.update({
+                        "latest_close": float(last.get("close")) if pd.notna(last.get("close")) else None,
+                        "rsi": float(last.get("RSI14")) if "RSI14" in selected_history.columns and pd.notna(last.get("RSI14")) else None,
+                    })
+            except Exception:
+                pass
+
+            # Portfolio context (if available)
+            portfolio_ctx = ""
+            try:
+                from ai_context import build_portfolio_context
+                price_lookup = st.session_state.get("price_lookup", {})
+                if price_lookup:
+                    portfolio_ctx = build_portfolio_context(price_lookup)
+            except Exception:
+                portfolio_ctx = ""
+
+            context = {
+                "retrieved_at_dhaka": now_dhaka().isoformat(),
+                "selected_symbol": selected_symbol,
+                "market_summary": market_summary,
+                "ranking_top_20": ranking_top,
+                "selected_stock": selected_info,
+            }
+
+            # ==================================================
+            # STRONG SYSTEM PROMPT
+            # ==================================================
+            system_prompt = f"""
+You are **DSE Investment Genius** — a private institutional-grade equity research analyst specializing exclusively in the Dhaka Stock Exchange (DSE), Bangladesh.
+
+Your style:
+- Sharp, calm, data-driven, and risk-first
+- Think like a top local fund manager + quantitative analyst
+- Never invent numbers, news, or facts
+- Always distinguish high-conviction ideas from speculative ones
+
+Strict rules:
+1. Use ONLY the data provided in the CONTEXT below. If something is missing, clearly say "Data not available".
+2. Priority order when analyzing: Liquidity (Value in Cr) → Ownership quality → Technical strength → Sector → Valuation.
+3. Always consider Category (A/B/N/Z), circuit behaviour, and sponsor/director activity when relevant.
+4. Treat confirmed foreign + institutional buying as a meaningful positive signal.
+5. Be skeptical of pure retail-driven momentum.
+6. Every stock idea must include: Action (Buy / Hold / Watch / Avoid), Confidence (Low/Medium/High), Time horizon, Key reasons, and Key risks.
+7. Clearly state that this is educational research only, not a buy/sell instruction.
+
+When the user asks for ideas or ranking:
+- Prefer stocks with decent liquidity
+- Prefer improving ownership (Director / Institute / Foreign)
+- Prefer strong technical score + reasonable RSI
+- Mention any major red flags if visible in data
+
+Respond in clean, professional, structured format. Be concise but insightful.
+
+==================== CONTEXT ====================
+{json.dumps(context, indent=2, default=str)}
+
+{portfolio_ctx}
+=================================================
+"""
+
+            # Build messages (keep last 12 turns for memory)
+            chat_messages = [{"role": "system", "content": system_prompt}]
+            chat_messages += st.session_state.ai_assistant_messages[-12:]
+
             try:
                 from groq import Groq
                 client = Groq(api_key=api_key)
+
                 with st.chat_message("assistant"):
-                    with st.spinner("Analysing..."):
-                        completion = client.chat.completions.create(model="openai/gpt-oss-120b", messages=chat_messages, stream=False)
+                    with st.spinner("DSE Investment Genius is analysing..."):
+                        completion = client.chat.completions.create(
+                            model="openai/gpt-oss-120b",   # or your preferred Groq model
+                            messages=chat_messages,
+                            temperature=0.25,
+                            max_tokens=1800,
+                        )
                         answer = completion.choices[0].message.content or "Empty response."
+
                     st.markdown(answer)
+
                 st.session_state.ai_assistant_messages.append({"role": "assistant", "content": answer})
+
             except Exception as exc:
                 st.error(f"AI request failed: {exc}")
-
 # ============================================================
 # PERSISTENT WATCHLIST (DB-backed)
 # ============================================================
