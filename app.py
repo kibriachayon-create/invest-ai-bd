@@ -8,12 +8,14 @@ from zoneinfo import ZoneInfo
 
 DHAKA = ZoneInfo("Asia/Dhaka")
 
+
 st.set_page_config(
     page_title="INVEST-AI BD",
     page_icon="📈",
-    layout="centered",
+    layout="wide",
     initial_sidebar_state="collapsed"
 )
+
 st.title("📈 INVEST-AI BD")
 st.caption("DSE Market Intelligence | Data validation")
 
@@ -49,31 +51,68 @@ def to_number(series):
 
 def prepare(df):
     """Standardise symbol and LTP. Invalid or zero LTP becomes empty."""
+
     if df is None or df.empty or "symbol" not in df.columns:
         return pd.DataFrame(columns=["symbol", "ltp"])
+
     df = df.copy()
-    df["symbol"] = df["symbol"].astype(str).str.strip().str.upper()
+
+    df["symbol"] = (
+        df["symbol"]
+        .astype(str)
+        .str.strip()
+        .str.upper()
+    )
+
     if "ltp" not in df.columns:
         df["ltp"] = None
+
     df["ltp"] = to_number(df["ltp"])
-    df["ltp"] = df["ltp"].where((df["ltp"] > 0) & (df["ltp"] < float("inf")))
+
+    df["ltp"] = df["ltp"].where(
+        (df["ltp"] > 0) & (df["ltp"] < float("inf"))
+    )
+
+    df = df[df["symbol"].ne("")].copy()
+
     return df.drop_duplicates("symbol", keep="last")
 
 
 def combine(main, fallback):
     main = prepare(main)
+
     backup = prepare(fallback)[["symbol", "ltp"]]
-    backup = backup.rename(columns={"ltp": "fallback_ltp"})
+
+    backup = backup.rename(
+        columns={"ltp": "fallback_ltp"}
+    )
 
     # Outer merge keeps symbols even if one feed fails
-    result = main.merge(backup, on="symbol", how="outer")
+    result = main.merge(
+        backup,
+        on="symbol",
+        how="outer"
+    )
+
     main_ltp = to_number(result["ltp"])
     backup_ltp = to_number(result["fallback_ltp"])
 
+    # Main feed gets priority
     result["ltp"] = main_ltp.fillna(backup_ltp)
+
+    # Identify price source
     result["price_source"] = "Unavailable"
-    result.loc[backup_ltp.notna(), "price_source"] = "Fallback (unverified)"
-    result.loc[main_ltp.notna(), "price_source"] = "Current trade feed"
+
+    result.loc[
+        backup_ltp.notna(),
+        "price_source"
+    ] = "Fallback (unverified)"
+
+    result.loc[
+        main_ltp.notna(),
+        "price_source"
+    ] = "Current trade feed"
+
     return result
 
 
@@ -158,17 +197,17 @@ def compare_price_feeds(main, backup):
     )
 
     comparison.loc[both_available, "match"] = (
-        comparison.loc[
-            both_available, "price_difference"
-        ].abs() < 0.01
-    )
+    comparison.loc[
+        both_available, "price_difference"
+    ].abs() <= 0.01
+)
 
     return comparison
 
 
+
 def parse_dates(series):
     text = series.astype(str).str.strip()
-
 
     # Remove empty and missing values
     text = text.replace(["", "NaT", "nan", "None"], pd.NA)
@@ -203,7 +242,7 @@ def parse_dates(series):
     day_valid = day.notna().mean()
     month_valid = month.notna().mean()
 
-    # Do not silently guess an ambiguous date convention
+    # Avoid silently guessing ambiguous dates
     if day_valid > 0.9 and month_valid > 0.9:
         if not day.equals(month):
             raise ValueError(
@@ -215,6 +254,54 @@ def parse_dates(series):
         return day
 
     return month
+
+
+def validate_history_freshness(history, max_age_days=5):
+
+    if history is None or history.empty:
+        return False, None, None, "No historical data"
+
+    if "date" not in history.columns:
+        return False, None, None, "Date column missing"
+
+    try:
+        dates = parse_dates(history["date"])
+    except Exception as e:
+        return False, None, None, f"Date parsing error: {e}"
+
+    dates = dates.dropna()
+
+    if dates.empty:
+        return False, None, None, "No valid historical dates"
+
+    latest_date = dates.max().date()
+
+    today = datetime.now(DHAKA).date()
+
+    age_days = (today - latest_date).days
+
+    if age_days < 0:
+        return (
+            False, latest_date, age_days,
+            "Future-dated historical record"
+        )
+
+    if age_days > max_age_days:
+        return (
+            False, latest_date, age_days,
+            "Historical data too old"
+        )
+
+    if age_days >= 4:
+        return (
+            True, latest_date, age_days,
+            "Eligible with freshness warning"
+        )
+
+    return (
+        True, latest_date, age_days,
+        "Fresh historical data"
+    )
 
 
 def calculate_technical_indicators(history):
@@ -270,7 +357,7 @@ def calculate_technical_indicators(history):
         min_periods=50
     ).mean()
 
-    # Step 9: Calculate RSI
+        # Step 9: Calculate RSI (14)
     delta = df["close"].diff()
 
     gain = delta.clip(lower=0)
@@ -288,22 +375,28 @@ def calculate_technical_indicators(history):
         min_periods=14
     ).mean()
 
-    rs = avg_gain / avg_loss
+    rs = avg_gain.div(avg_loss)
 
     df["RSI_14"] = 100 - (100 / (1 + rs))
 
+    # Handle special cases
     df.loc[
         (avg_loss == 0) & (avg_gain > 0),
         "RSI_14"
     ] = 100
 
     df.loc[
-        (avg_loss == 0) & (avg_gain == 0),
+        (avg_gain == 0) & (avg_loss > 0),
+        "RSI_14"
+    ] = 0
+
+    df.loc[
+        (avg_gain == 0) & (avg_loss == 0),
         "RSI_14"
     ] = 50
 
 
-    # Step 10: Calculate MACD
+       # Step 10: Calculate MACD
 
     ema_12 = df["close"].ewm(
         span=12,
@@ -333,10 +426,229 @@ def calculate_technical_indicators(history):
         df["MACD"] - df["MACD_Signal"]
     )
 
+    # Step 13: Validate MACD output
+
+    macd_columns = [
+        "MACD",
+        "MACD_Signal",
+        "MACD_Histogram"
+    ]
+
+    df[macd_columns] = df[macd_columns].replace(
+        [float("inf"), float("-inf")],
+        pd.NA
+    )
     return df, None
+def generate_technical_signal(technical):
+
+    if technical is None or technical.empty:
+        return {
+            "Signal": "Insufficient data",
+            "Score": 0,
+            "Explanation": "Historical data unavailable."
+        }
+
+    latest = technical.iloc[-1]
+
+    required = [
+        "RSI_14",
+        "MACD",
+        "MACD_Signal",
+        "SMA_20",
+        "SMA_50"
+    ]
+
+    if any(pd.isna(latest.get(col)) for col in required):
+        return {
+            "Signal": "Insufficient data",
+            "Score": 0,
+            "Explanation": "Not enough historical records."
+        }
+
+    score = 0
+    reasons = []
+
+    if latest["RSI_14"] < 30:
+        score += 1
+        reasons.append("RSI indicates oversold conditions.")
+
+    elif latest["RSI_14"] > 70:
+        score -= 1
+        reasons.append("RSI indicates overbought conditions.")
+
+    if latest["MACD"] > latest["MACD_Signal"]:
+        score += 1
+        reasons.append("MACD is above its signal line.")
+
+    else:
+        score -= 1
+        reasons.append("MACD is below its signal line.")
+
+    if latest["SMA_20"] > latest["SMA_50"]:
+        score += 1
+        reasons.append("Short-term trend is bullish.")
+
+    else:
+        score -= 1
+        reasons.append("Short-term trend is bearish.")
+
+    if score >= 2:
+        signal = "Bullish"
+
+    elif score <= -2:
+        signal = "Bearish"
+
+    else:
+        signal = "Neutral"
+
+    return {
+        "Signal": signal,
+        "Score": score,
+        "Explanation": " ".join(reasons)
+    }
+
+def calculate_stock_score(technical):
+
+    if technical is None or technical.empty:
+        return None
+
+    latest = technical.iloc[-1]
+
+    required = [
+        "RSI_14",
+        "MACD",
+        "MACD_Signal",
+        "SMA_20",
+        "SMA_50",
+        "EMA_20",
+        "EMA_50"
+    ]
+
+    if any(pd.isna(latest.get(col)) for col in required):
+        return None
+
+    # Step 1: Individual indicator scores
+
+    rsi = latest["RSI_14"]
+
+    if rsi < 30:
+        rsi_score = 1
+    elif rsi <= 50:
+        rsi_score = -1
+    elif rsi <= 70:
+        rsi_score = 2
+    elif rsi <= 80:
+        rsi_score = 0
+    else:
+        rsi_score = -2
+
+    macd_score = (
+        2 if latest["MACD"] > latest["MACD_Signal"]
+        else -2
+    )
+
+    sma_score = (
+        2 if latest["SMA_20"] > latest["SMA_50"]
+        else -2
+    )
+
+    ema_score = (
+        2 if latest["EMA_20"] > latest["EMA_50"]
+        else -2
+    )
+
+    # Step 2: Calculate total score
+
+    score = (
+        rsi_score +
+        macd_score +
+        sma_score +
+        ema_score
+    )
+
+    # Step 3: Assign rating
+
+    if score >= 6:
+        rating = "Strong Bullish"
+    elif score >= 3:
+        rating = "Bullish"
+    elif score >= -2:
+        rating = "Neutral"
+    elif score >= -5:
+        rating = "Bearish"
+    else:
+        rating = "Strong Bearish"
+
+    # Step 4: Return detailed scoring
+
+    return {
+        "score": score,
+        "rating": rating,
+        "rsi_score": rsi_score,
+        "macd_score": macd_score,
+        "sma_score": sma_score,
+        "ema_score": ema_score
+    }
 
 
+def rank_dse_stocks(prices):
 
+    if prices is None or prices.empty:
+        return pd.DataFrame()
+
+    ranking = []
+
+    for symbol in prices["symbol"].dropna().unique():
+
+        today = datetime.now(DHAKA).date()
+
+        history, error, retrieved = fetch_slow(
+            "get_historical_data",
+            str(today - timedelta(days=400)),
+            str(today),
+            symbol
+        )
+
+        if history is None or history.empty:
+            continue
+
+        history = history.reset_index()
+
+        technical, error = calculate_technical_indicators(
+            history
+        )
+
+        if technical is None:
+            continue
+
+        result = calculate_stock_score(technical)
+
+        if result is None:
+            continue
+
+        ranking.append({
+            "symbol": symbol,
+            "score": result["score"],
+            "rating": result["rating"]
+        })
+
+    if not ranking:
+        return pd.DataFrame()
+
+    ranking_df = pd.DataFrame(ranking)
+
+    ranking_df = ranking_df.sort_values(
+        "score",
+        ascending=False
+    ).reset_index(drop=True)
+
+    ranking_df.insert(
+        0,
+        "rank",
+        range(1, len(ranking_df) + 1)
+    )
+
+    return ranking_df
 
 if st.button("Refresh DSE Data"):
     st.cache_data.clear()
@@ -348,6 +660,69 @@ with st.spinner("Checking DSE market feeds..."):
     market, market_error, market_time = fetch_slow("get_market_info")
 
 prices = combine(main, backup)
+
+# Convert activity fields into numbers safely
+trade_count = to_number(
+    prices.get("trade", pd.Series(index=prices.index, dtype="object"))
+)
+
+trading_value = to_number(
+    prices.get("value", pd.Series(index=prices.index, dtype="object"))
+)
+
+trading_volume = to_number(
+    prices.get("volume", pd.Series(index=prices.index, dtype="object"))
+)
+
+
+# Identify current-feed instruments
+current_feed = (
+    prices["price_source"] == "Current trade feed"
+)
+
+st.write(
+    "Current feed with trades:",
+    ((current_feed) & (trade_count > 0)).sum()
+)
+
+st.write(
+    "Current feed with positive trading value:",
+    ((current_feed) & (trading_value > 0)).sum()
+)
+
+st.write(
+    "Current feed with positive volume:",
+    ((current_feed) & (trading_volume > 0)).sum()
+)
+
+st.write(
+    "Fallback instruments with trades:",
+    ((~current_feed) & (trade_count > 0)).sum()
+)
+st.write(
+    "Price source distribution:",
+    prices["price_source"].value_counts(
+        dropna=False
+    ).to_dict()
+)
+
+st.write(
+    "Price source missing:",
+    prices["price_source"].isna().sum()
+)
+
+st.write(
+    "Total instruments:",
+    len(prices)
+)
+
+st.write(
+    "Mutual fund symbols:",
+    prices[
+        prices["symbol"].str.endswith("MF", na=False)
+    ]["symbol"].tolist()
+)
+st.write("DSE available columns:", prices.columns.tolist())
 valid = prices[prices["ltp"].notna()]
 
 st.subheader("Market Overview")
@@ -429,7 +804,43 @@ if not prices.empty:
                 st.warning(technical_error)
 
             else:
-                latest = technical.iloc[-1]
+                latest = technical.iloc[-1] 
+                signal_result = generate_technical_signal(technical)
+                stock_score = calculate_stock_score(technical)
+
+                if stock_score is not None:
+
+                    st.subheader("Technical Stock Score")
+
+                    col1, col2 = st.columns(2)
+
+                    col1.metric(
+                        "Technical Score",
+                        f"{stock_score['score']} / 8"
+                    )
+
+                    col2.metric(
+                        "Technical Rating",
+                        stock_score["rating"]
+                    )
+
+                else:
+                    st.warning(
+                        "Insufficient historical data for stock scoring."
+                    )
+                st.subheader("Technical Signal Assessment")
+
+                st.metric(
+                    "Technical Signal",
+                    signal_result["Signal"]
+                )
+
+                st.metric(
+                    "Signal Score",
+                    signal_result["Score"]
+                )
+
+                st.info(signal_result["Explanation"])
 
                 col1, col2, col3 = st.columns(3)
 
@@ -454,6 +865,7 @@ if not prices.empty:
                     else "Unavailable"
                 )
 
+
                 st.write("Latest technical indicators")
 
                 st.dataframe(
@@ -475,6 +887,34 @@ if not prices.empty:
                     hide_index=True
                 )
 
+                # Technical price chart
+                st.subheader("Historical Price & Moving Averages")
+
+                chart_data = technical.dropna(
+                    subset=["date", "close"]
+                ).copy()
+
+                if not chart_data.empty:
+
+                    price_chart = px.line(
+                        chart_data,
+                        x="date",
+                        y=[
+                            "close",
+                            "SMA_20",
+                            "SMA_50",
+                            "EMA_20",
+                            "EMA_50"
+                        ],
+                        title=f"{selected} - Price Trend Analysis"
+                    )
+
+                    st.plotly_chart(
+                        price_chart,
+                        use_container_width=True
+                    )
+
+
             st.write("Historical data columns:", list(history.columns))
 
             st.dataframe(
@@ -485,6 +925,414 @@ if not prices.empty:
 
 else:
     st.error("Price data is unavailable. No sample prices are substituted.")
+
+st.divider()
+
+st.subheader("🏆 DSE Technical Stock Ranking")
+
+ranking_limit = st.selectbox(
+    "Number of top-ranked stocks to display",
+    [5, 10, 20],
+    index=1
+)
+
+analysis_universe_limit = st.selectbox(
+    "Number of stocks to analyse",
+    [20, 50, 100],
+    index=1
+)
+
+
+
+
+if st.button("Run DSE Stock Ranking"):
+
+    if prices.empty:
+        st.warning("No DSE price data available.")
+
+    else:
+
+        # Step 1: Prepare eligible instruments
+
+        candidates = prices.copy()
+
+        candidates["ranking_trades"] = to_number(
+            candidates.get(
+                "trade",
+                pd.Series(index=candidates.index, dtype="object")
+            )
+        )
+
+        candidates["ranking_value"] = to_number(
+            candidates.get(
+                "value",
+                pd.Series(index=candidates.index, dtype="object")
+            )
+        )
+
+        candidates["ranking_volume"] = to_number(
+            candidates.get(
+                "volume",
+                pd.Series(index=candidates.index, dtype="object")
+            )
+        )
+
+        candidates = candidates[
+            candidates["ltp"].notna()
+            & candidates["price_source"].eq("Current trade feed")
+            & (candidates["ranking_trades"] > 0)
+        ].copy()
+
+        # Step 2: Exclude mutual funds
+
+        candidates = candidates[
+            ~candidates["symbol"].str.endswith(
+                "MF", na=False
+            )
+        ].copy()
+
+        # Step 3: Display eligible stocks
+
+        st.write(
+            "Eligible active stocks:",
+            len(candidates)
+        )
+
+        st.write(
+            "Eligible stock symbols:",
+            candidates["symbol"].tolist()
+        )
+
+        # Step 4: Select activity measure
+
+        ranking_method = "Alphabetical (activity unavailable)"
+
+        candidates["ranking_activity"] = pd.NA
+
+        if (candidates["ranking_value"] > 0).any():
+
+            candidates["ranking_activity"] = (
+                candidates["ranking_value"]
+            )
+
+            ranking_method = "Trading Value"
+
+        elif (candidates["ranking_volume"] > 0).any():
+
+            candidates["ranking_activity"] = (
+                candidates["ranking_volume"]
+            )
+
+            ranking_method = "Trading Volume"
+
+        # Step 5: Sort eligible stocks
+
+        if ranking_method != "Alphabetical (activity unavailable)":
+
+            candidates = candidates.sort_values(
+                ["ranking_activity", "symbol"],
+                ascending=[False, True],
+                na_position="last"
+            )
+
+        else:
+
+            candidates = candidates.sort_values("symbol")
+
+        # Step 6: Select stocks for analysis
+
+        selected_symbols = (
+            candidates["symbol"]
+            .dropna()
+            .drop_duplicates()
+            .head(analysis_universe_limit)
+            .tolist()
+        )
+
+        st.write(
+            "Stocks selected for technical analysis:",
+            len(selected_symbols)
+        )
+
+        st.write(
+            "Ranking limit:",
+            ranking_limit
+        )
+
+        st.info(
+            f"Eligible instruments: {len(candidates)} | "
+            f"Analysis universe: {len(selected_symbols)} | "
+            f"Final display: Top {ranking_limit} | "
+            f"Selection method: {ranking_method}"
+        )
+
+        if len(selected_symbols) == 0:
+
+            st.warning("No eligible equity stocks available.")
+
+        else:
+
+            ranking_results = []
+            diagnostics = {
+                "No historical data": 0,
+                "Date column missing": 0,
+                "Invalid dates": 0,
+                "Stale historical data": 0,
+                "Future dates": 0,
+                "Insufficient technical data": 0,
+                "Successful analysis": 0
+            }
+            progress = st.progress(0)
+            freshness_excluded = 0
+            future_excluded = 0
+            missing_date_excluded = 0
+            freshness_warnings = 0
+            status_text = st.empty()
+
+            
+            # Step 7: Analyse historical data
+
+            for i, symbol in enumerate(selected_symbols):
+
+                candidate_row = candidates[
+                    candidates["symbol"] == symbol
+                ].iloc[0]
+
+                status_text.write(
+                    f"Analysing {symbol} "
+                    f"({i + 1}/{len(selected_symbols)})"
+                )
+
+                today = datetime.now(DHAKA).date()
+
+                history, history_error, retrieved = fetch_slow(
+                    "get_historical_data",
+                    str(today - timedelta(days=400)),
+                    str(today),
+                    symbol
+                )
+
+                # Step 7A: Validate historical data
+
+                if history is None or history.empty:
+                    diagnostics["No historical data"] += 1
+                    progress.progress(
+                        (i + 1) / len(selected_symbols)
+                    )
+                    continue
+
+                history = history.copy()
+
+                # Identify historical date column
+                date_candidates = [
+                    col for col in history.columns
+                    if str(col).strip().lower() in [
+                        "date", "datetime", "trading_date"
+                    ]
+                ]
+
+                if not date_candidates:
+                    history = history.reset_index()
+
+                    date_candidates = [
+                        col for col in history.columns
+                        if str(col).strip().lower() in [
+                            "date", "datetime", "trading_date"
+                        ]
+                    ]
+
+                if not date_candidates:
+                    diagnostics["Date column missing"] += 1
+                    missing_date_excluded += 1
+
+                    progress.progress(
+                        (i + 1) / len(selected_symbols)
+                    )
+                    continue
+
+                history = history.rename(
+                    columns={
+                        date_candidates[0]: "date"
+                    }
+                )
+
+                # Step 7A-1: Validate historical freshness
+
+                eligible, latest_date, age_days, freshness_status = (
+                    validate_history_freshness(history)
+                )
+
+                if not eligible:
+
+                    if latest_date is None:
+                        diagnostics["Invalid dates"] += 1
+
+                    elif age_days is not None and age_days < 0:
+                        diagnostics["Future dates"] += 1
+                        future_excluded += 1
+
+                    else:
+                        diagnostics["Stale historical data"] += 1
+                        freshness_excluded += 1
+
+                    progress.progress(
+                        (i + 1) / len(selected_symbols)
+                    )
+                    continue
+
+                if age_days >= 4:
+                    freshness_warnings += 1
+
+                # Step 7B: Calculate technical indicators
+
+                technical, technical_error = (
+                    calculate_technical_indicators(history)
+                )
+
+                if technical_error is not None:
+                    diagnostics["Insufficient technical data"] += 1
+
+                    progress.progress(
+                        (i + 1) / len(selected_symbols)
+                    )
+                    continue
+
+                if technical is None or technical.empty:
+                    diagnostics["Insufficient technical data"] += 1
+
+                    progress.progress(
+                        (i + 1) / len(selected_symbols)
+                    )
+                    continue
+
+                # Step 7C: Calculate stock score
+
+                result = calculate_stock_score(technical)
+
+                if result is None:
+                    diagnostics["Insufficient technical data"] += 1
+
+                    progress.progress(
+                        (i + 1) / len(selected_symbols)
+                    )
+                    continue
+
+                latest = technical.iloc[-1]
+
+                # Step 7D: Save ranking result
+
+                ranking_results.append({
+
+                    "Symbol": symbol,
+                    "Score": result["score"],
+                    "Rating": result["rating"],
+
+                    "Latest History Date": latest_date,
+                    "History Age (Days)": age_days,
+                    "Freshness Status": freshness_status,
+
+                    # Individual technical scores
+                    "RSI Score": result["rsi_score"],
+                    "MACD Score": result["macd_score"],
+                    "SMA Score": result["sma_score"],
+                    "EMA Score": result["ema_score"],
+
+                    # Technical indicators
+                    "RSI": round(latest["RSI_14"], 2),
+                    "MACD": round(latest["MACD"], 2),
+                    "SMA_20": round(latest["SMA_20"], 2),
+                    "SMA_50": round(latest["SMA_50"], 2),
+                    "EMA_20": round(latest["EMA_20"], 2),
+                    "EMA_50": round(latest["EMA_50"], 2),
+
+                    # Liquidity information
+                    "Trading Value": candidate_row["ranking_value"],
+                    "Volume": candidate_row["ranking_volume"],
+                    "Trades": candidate_row["ranking_trades"]
+                })
+
+                diagnostics["Successful analysis"] += 1
+
+                progress.progress(
+                    (i + 1) / len(selected_symbols)
+                )
+
+            status_text.success(
+                "Ranking analysis completed."
+            )
+        st.subheader("Historical Data Diagnostics")
+
+        st.write("Analysis diagnostics:", diagnostics)
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric("Successful Analysis", diagnostics["Successful analysis"])
+
+        col2.metric("No Historical Data", diagnostics["No historical data"])
+
+        col3.metric("Freshness Excluded", freshness_excluded)
+
+        col4.metric("Future-Dated Excluded", future_excluded)
+
+        st.write("Freshness warnings:", freshness_warnings)
+        st.write("Missing date columns:", missing_date_excluded)
+
+            # Step 8: Display ranking results
+
+        if ranking_results:
+
+                ranking_df = pd.DataFrame(ranking_results)
+
+                ranking_df = ranking_df.sort_values(
+                    ["Score", "Trading Value", "Symbol"],
+                    ascending=[False, False, True]
+                ).reset_index(drop=True)
+
+                ranking_df.insert(
+                    0,
+                    "Rank",
+                    range(1, len(ranking_df) + 1)
+                )
+
+                st.subheader("DSE Technical Ranking Results")
+
+                st.write(
+    "Stocks successfully analysed:",
+    len(ranking_df)
+)
+
+                st.write(
+                    "Stocks with insufficient historical data:",
+                    len(selected_symbols) - len(ranking_df)
+                    )
+
+                st.subheader(
+                    f"Top {ranking_limit} DSE Technical Stocks"
+                    )
+
+                st.dataframe(
+                    ranking_df.head(ranking_limit),
+                    use_container_width=True,
+                    hide_index=True
+                    )
+
+                with st.expander("View complete technical ranking"):
+                    st.dataframe(
+                        ranking_df,
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                st.caption(
+                    "Ranking is based on technical scores. "
+                    "Trading value is used as a secondary sorting factor."
+                )
+
+        else:
+
+                st.warning(
+                    "No stocks had sufficient historical data for ranking."
+                )
 
 st.divider()
 st.subheader("DSE Historical Market Analysis")
