@@ -1,26 +1,14 @@
 # db.py
 import os
-import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime
-from zoneinfo import ZoneInfo
+from datetime import date
 from typing import Optional
 
 try:
     import streamlit as st
 except Exception:
     st = None
-
-DHAKA = ZoneInfo("Asia/Dhaka")
-
-
-def today_dhaka():
-    return datetime.now(DHAKA).date()
-
-
-def now_dhaka_str():
-    return datetime.now(DHAKA).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _secret(name, default=""):
@@ -35,12 +23,6 @@ def _secret(name, default=""):
 DATABASE_URL = str(_secret("DATABASE_URL", "")).strip()
 IS_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 DB_PATH = os.getenv("INVEST_DB_PATH", "invest_ai.db")
-
-
-def _json_default(o):
-    if isinstance(o, (datetime, date)):
-        return o.isoformat()
-    return str(o)
 
 
 class _Cursor:
@@ -154,33 +136,26 @@ def init_db():
             rows_sent INTEGER,
             note TEXT
         )""",
-        """CREATE TABLE IF NOT EXISTS technical_ranking_runs (
+        """CREATE TABLE IF NOT EXISTS ownership_scans (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            run_at TEXT NOT NULL,
-            ranking_method TEXT,
-            selected_count INTEGER,
-            successful_count INTEGER,
-            diagnostics_json TEXT,
-            diagnostic_rows_json TEXT,
-            ranking_json TEXT
-        )""",
-        """CREATE TABLE IF NOT EXISTS ownership_scan_runs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            run_at TEXT NOT NULL,
-            company_count INTEGER,
-            rows_count INTEGER,
-            results_json TEXT
-        )""",
-        """CREATE TABLE IF NOT EXISTS ai_advice_runs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            run_at TEXT NOT NULL,
+            scan_date TEXT NOT NULL,
             symbol TEXT NOT NULL,
-            model TEXT,
-            action TEXT,
-            confidence TEXT,
-            score REAL,
-            advice_text TEXT,
-            raw_json TEXT
+            latest_date TEXT,
+            previous_date TEXT,
+            director_change REAL,
+            govt_change REAL,
+            institute_change REAL,
+            foreign_change REAL,
+            public_change REAL,
+            director_latest_pct REAL,
+            govt_latest_pct REAL,
+            institute_latest_pct REAL,
+            foreign_latest_pct REAL,
+            public_latest_pct REAL,
+            positive_core TEXT,
+            core_positive_count INTEGER,
+            rank INTEGER,
+            UNIQUE(scan_date, symbol)
         )""",
     ]
 
@@ -229,33 +204,26 @@ def init_db():
             rows_sent INTEGER,
             note TEXT
         )""",
-        """CREATE TABLE IF NOT EXISTS technical_ranking_runs (
+        """CREATE TABLE IF NOT EXISTS ownership_scans (
             id SERIAL PRIMARY KEY,
-            run_at TEXT NOT NULL,
-            ranking_method TEXT,
-            selected_count INTEGER,
-            successful_count INTEGER,
-            diagnostics_json TEXT,
-            diagnostic_rows_json TEXT,
-            ranking_json TEXT
-        )""",
-        """CREATE TABLE IF NOT EXISTS ownership_scan_runs (
-            id SERIAL PRIMARY KEY,
-            run_at TEXT NOT NULL,
-            company_count INTEGER,
-            rows_count INTEGER,
-            results_json TEXT
-        )""",
-        """CREATE TABLE IF NOT EXISTS ai_advice_runs (
-            id SERIAL PRIMARY KEY,
-            run_at TEXT NOT NULL,
+            scan_date TEXT NOT NULL,
             symbol TEXT NOT NULL,
-            model TEXT,
-            action TEXT,
-            confidence TEXT,
-            score DOUBLE PRECISION,
-            advice_text TEXT,
-            raw_json TEXT
+            latest_date TEXT,
+            previous_date TEXT,
+            director_change DOUBLE PRECISION,
+            govt_change DOUBLE PRECISION,
+            institute_change DOUBLE PRECISION,
+            foreign_change DOUBLE PRECISION,
+            public_change DOUBLE PRECISION,
+            director_latest_pct DOUBLE PRECISION,
+            govt_latest_pct DOUBLE PRECISION,
+            institute_latest_pct DOUBLE PRECISION,
+            foreign_latest_pct DOUBLE PRECISION,
+            public_latest_pct DOUBLE PRECISION,
+            positive_core TEXT,
+            core_positive_count INTEGER,
+            rank INTEGER,
+            UNIQUE(scan_date, symbol)
         )""",
     ]
 
@@ -263,8 +231,6 @@ def init_db():
         for stmt in (pg_ddl if IS_POSTGRES else sqlite_ddl):
             conn.execute(stmt)
 
-
-# ---------- transactions ----------
 
 def add_transaction(symbol, side, trade_date, price, quantity, fees=0.0, note=""):
     sql = """INSERT INTO transactions
@@ -298,8 +264,6 @@ def delete_transaction(tx_id: int):
         conn.execute("DELETE FROM transactions WHERE id=?", (tx_id,))
 
 
-# ---------- watchlist ----------
-
 def add_watch(symbol, target_price=None, reason=""):
     with get_conn() as conn:
         conn.execute(
@@ -319,12 +283,11 @@ def remove_watch(symbol: str):
 
 def list_watch():
     with get_conn() as conn:
-        return conn.execute(
+        rows = conn.execute(
             "SELECT * FROM watchlist ORDER BY added_date DESC"
         ).fetchall()
+        return rows
 
-
-# ---------- holdings / portfolio ----------
 
 def compute_holdings():
     txs = list_transactions()
@@ -389,7 +352,7 @@ def portfolio_summary(price_lookup: dict) -> dict:
 
 
 def save_snapshot(summary: dict):
-    today = today_dhaka().isoformat()
+    today = date.today().isoformat()
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO snapshots (snap_date, total_cost, market_value, unrealized_pl, realized_pl)
@@ -411,12 +374,11 @@ def save_snapshot(summary: dict):
 
 def equity_curve():
     with get_conn() as conn:
-        return conn.execute(
+        rows = conn.execute(
             "SELECT snap_date, market_value FROM snapshots ORDER BY snap_date"
         ).fetchall()
+        return rows
 
-
-# ---------- AI predictions / runs ----------
 
 def save_ai_run(models="", rows_sent=0, note=""):
     with get_conn() as conn:
@@ -491,202 +453,97 @@ def list_ai_runs():
         ).fetchall()
 
 
-# ---------- technical ranking runs ----------
-
-def save_technical_ranking_run(
-    run_at,
-    ranking_method,
-    selected_count,
-    successful_count,
-    diagnostics,
-    diagnostic_rows,
-    ranking_df,
-):
-    ranking_json = "[]"
-    try:
-        if ranking_df is not None and getattr(ranking_df, "empty", True) is False:
-            ranking_json = ranking_df.to_json(
-                orient="records", date_format="iso", default_handler=str
+def save_ownership_scan(scan_date, rows):
+    """Save ownership movement scan results to Supabase/SQLite.
+    Replaces today's scan so reruns are clean.
+    """
+    if not rows:
+        return 0
+    with get_conn() as conn:
+        conn.execute(
+            "DELETE FROM ownership_scans WHERE scan_date=?",
+            (scan_date,),
+        )
+        for r in rows:
+            params = (
+                scan_date,
+                str(r.get("Symbol", "")).upper(),
+                str(r.get("Latest date", "")),
+                str(r.get("Previous date", "")),
+                r.get("Director change"),
+                r.get("Govt change"),
+                r.get("Institute change"),
+                r.get("Foreign change"),
+                r.get("Public change"),
+                r.get("Director latest %"),
+                r.get("Govt latest %"),
+                r.get("Institute latest %"),
+                r.get("Foreign latest %"),
+                r.get("Public latest %"),
+                str(r.get("Positive core categories", "")),
+                int(r.get("Core positive count", 0) or 0),
+                int(r.get("Rank", 0) or 0),
             )
-    except Exception:
-        ranking_json = "[]"
-    diagnostics_json = json.dumps(
-        diagnostics or {}, default=_json_default, ensure_ascii=False
-    )
-    diag_rows_json = json.dumps(
-        diagnostic_rows or [], default=_json_default, ensure_ascii=False
-    )
-    params = (
-        run_at,
-        ranking_method,
-        int(selected_count or 0),
-        int(successful_count or 0),
-        diagnostics_json,
-        diag_rows_json,
-        ranking_json,
-    )
+            if IS_POSTGRES:
+                conn.execute(
+                    """INSERT INTO ownership_scans
+                       (scan_date, symbol, latest_date, previous_date,
+                        director_change, govt_change, institute_change,
+                        foreign_change, public_change,
+                        director_latest_pct, govt_latest_pct, institute_latest_pct,
+                        foreign_latest_pct, public_latest_pct,
+                        positive_core, core_positive_count, rank)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT (scan_date, symbol) DO UPDATE SET
+                         latest_date=excluded.latest_date,
+                         previous_date=excluded.previous_date,
+                         director_change=excluded.director_change,
+                         govt_change=excluded.govt_change,
+                         institute_change=excluded.institute_change,
+                         foreign_change=excluded.foreign_change,
+                         public_change=excluded.public_change,
+                         director_latest_pct=excluded.director_latest_pct,
+                         govt_latest_pct=excluded.govt_latest_pct,
+                         institute_latest_pct=excluded.institute_latest_pct,
+                         foreign_latest_pct=excluded.foreign_latest_pct,
+                         public_latest_pct=excluded.public_latest_pct,
+                         positive_core=excluded.positive_core,
+                         core_positive_count=excluded.core_positive_count,
+                         rank=excluded.rank""",
+                    params,
+                )
+            else:
+                conn.execute(
+                    """INSERT OR REPLACE INTO ownership_scans
+                       (scan_date, symbol, latest_date, previous_date,
+                        director_change, govt_change, institute_change,
+                        foreign_change, public_change,
+                        director_latest_pct, govt_latest_pct, institute_latest_pct,
+                        foreign_latest_pct, public_latest_pct,
+                        positive_core, core_positive_count, rank)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    params,
+                )
+    return len(rows)
+
+
+def list_ownership_scans(scan_date=None):
     with get_conn() as conn:
-        if IS_POSTGRES:
-            row = conn.execute(
-                """INSERT INTO technical_ranking_runs
-                   (run_at, ranking_method, selected_count, successful_count,
-                    diagnostics_json, diagnostic_rows_json, ranking_json)
-                   VALUES (?,?,?,?,?,?,?) RETURNING id""",
-                params,
-            ).fetchone()
-            return row["id"] if row else None
-        cur = conn.execute(
-            """INSERT INTO technical_ranking_runs
-               (run_at, ranking_method, selected_count, successful_count,
-                diagnostics_json, diagnostic_rows_json, ranking_json)
-               VALUES (?,?,?,?,?,?,?)""",
-            params,
-        )
-        return cur.lastrowid
-
-
-def get_latest_technical_ranking_run():
-    with get_conn() as conn:
-        return conn.execute(
-            "SELECT * FROM technical_ranking_runs ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-
-
-def get_technical_ranking_run_by_id(run_id):
-    with get_conn() as conn:
-        return conn.execute(
-            "SELECT * FROM technical_ranking_runs WHERE id=?", (run_id,)
-        ).fetchone()
-
-
-def list_technical_ranking_runs(limit=15):
-    with get_conn() as conn:
-        return conn.execute(
-            f"""SELECT id, run_at, ranking_method, selected_count, successful_count
-                FROM technical_ranking_runs
-                ORDER BY id DESC LIMIT {int(limit)}"""
-        ).fetchall()
-
-
-# ---------- ownership scan runs ----------
-
-def save_ownership_scan_run(run_at, company_count, rows_count, ownership_df):
-    results_json = "[]"
-    try:
-        if ownership_df is not None and getattr(ownership_df, "empty", True) is False:
-            results_json = ownership_df.to_json(
-                orient="records", date_format="iso", default_handler=str
-            )
-    except Exception:
-        results_json = "[]"
-    params = (run_at, int(company_count or 0), int(rows_count or 0), results_json)
-    with get_conn() as conn:
-        if IS_POSTGRES:
-            row = conn.execute(
-                """INSERT INTO ownership_scan_runs
-                   (run_at, company_count, rows_count, results_json)
-                   VALUES (?,?,?,?) RETURNING id""",
-                params,
-            ).fetchone()
-            return row["id"] if row else None
-        cur = conn.execute(
-            """INSERT INTO ownership_scan_runs
-               (run_at, company_count, rows_count, results_json)
-               VALUES (?,?,?,?)""",
-            params,
-        )
-        return cur.lastrowid
-
-
-def get_latest_ownership_scan_run():
-    with get_conn() as conn:
-        return conn.execute(
-            "SELECT * FROM ownership_scan_runs ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-
-
-def get_ownership_scan_run_by_id(run_id):
-    with get_conn() as conn:
-        return conn.execute(
-            "SELECT * FROM ownership_scan_runs WHERE id=?", (run_id,)
-        ).fetchone()
-
-
-def list_ownership_scan_runs(limit=15):
-    with get_conn() as conn:
-        return conn.execute(
-            f"""SELECT id, run_at, company_count, rows_count
-                FROM ownership_scan_runs
-                ORDER BY id DESC LIMIT {int(limit)}"""
-        ).fetchall()
-
-
-# ---------- AI advice (persistent, timestamped) ----------
-
-def save_ai_advice(
-    run_at,
-    symbol,
-    model,
-    action,
-    confidence,
-    score,
-    advice_text,
-    raw_json="",
-):
-    params = (
-        run_at,
-        str(symbol).upper(),
-        model,
-        action,
-        confidence,
-        score,
-        advice_text,
-        raw_json,
-    )
-    with get_conn() as conn:
-        if IS_POSTGRES:
-            row = conn.execute(
-                """INSERT INTO ai_advice_runs
-                   (run_at, symbol, model, action, confidence, score, advice_text, raw_json)
-                   VALUES (?,?,?,?,?,?,?,?) RETURNING id""",
-                params,
-            ).fetchone()
-            return row["id"] if row else None
-        cur = conn.execute(
-            """INSERT INTO ai_advice_runs
-               (run_at, symbol, model, action, confidence, score, advice_text, raw_json)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            params,
-        )
-        return cur.lastrowid
-
-
-def get_latest_ai_advice(symbol=None):
-    with get_conn() as conn:
-        if symbol:
-            return conn.execute(
-                """SELECT * FROM ai_advice_runs
-                   WHERE symbol=?
-                   ORDER BY id DESC LIMIT 1""",
-                (str(symbol).upper(),),
-            ).fetchone()
-        return conn.execute(
-            "SELECT * FROM ai_advice_runs ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-
-
-def list_ai_advice(symbol=None, limit=20):
-    with get_conn() as conn:
-        if symbol:
-            return conn.execute(
-                f"""SELECT id, run_at, symbol, model, action, confidence, score
-                    FROM ai_advice_runs
-                    WHERE symbol=?
-                    ORDER BY id DESC LIMIT {int(limit)}""",
-                (str(symbol).upper(),),
+        if scan_date:
+            rows = conn.execute(
+                "SELECT * FROM ownership_scans WHERE scan_date=? ORDER BY rank",
+                (scan_date,),
             ).fetchall()
-        return conn.execute(
-            f"""SELECT id, run_at, symbol, model, action, confidence, score
-                FROM ai_advice_runs
-                ORDER BY id DESC LIMIT {int(limit)}"""
-        ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM ownership_scans ORDER BY scan_date DESC, rank"
+            ).fetchall()
+        return rows
+
+
+def latest_ownership_scan_date():
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT scan_date FROM ownership_scans ORDER BY scan_date DESC LIMIT 1"
+        ).fetchone()
+        return row["scan_date"] if row else None
