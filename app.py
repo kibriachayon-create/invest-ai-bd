@@ -76,7 +76,7 @@ section[data-testid="stSidebar"] * { color: #e5e7eb !important; }
 .stTabs [aria-selected="true"] { color: #60a5fa !important; border-bottom: 2px solid #60a5fa !important; }
 [data-testid="stExpander"] { border: 1px solid #1f1f1f; border-radius: 10px; background: #0a0a0a; }
 .stButton > button, .stDownloadButton > button {
-  border-radius: 8px; border: 2px solid #2a2a2a; background: #111111; color: #f3f4f6; font-weight: 600;
+  border-radius: 8px; border: 1px solid #2a2a2a; background: #111111; color: #f3f4f6; font-weight: 600;
 }
 .stButton > button:hover, .stDownloadButton > button:hover { border-color: #3b82f6; color: #ffffff; }
 .stButton > button[kind="primary"] { background: #1d4ed8; border-color: #2563eb; color: #ffffff; }
@@ -214,7 +214,11 @@ def combine_live_feeds(main_df, backup_df):
         result["ltp"] = np.nan
     main_is_valid = result["ltp"].notna() & result["ltp"].gt(0)
     fallback_is_valid = result["fallback_ltp"].notna() & result["fallback_ltp"].gt(0)
-    result["price_source"] = np.select([main_is_valid, ~main_is_valid & fallback_is_valid], ["Current trade feed", "Fallback (unverified)"], default="Missing / invalid")
+    result["price_source"] = np.select(
+        [main_is_valid, ~main_is_valid & fallback_is_valid],
+        ["Current trade feed", "Fallback (unverified)"],
+        default="Missing / invalid",
+    )
     result["ltp"] = result["ltp"].where(main_is_valid, result["fallback_ltp"])
     result = result.drop(columns=["fallback_ltp"], errors="ignore")
     return result.drop_duplicates("symbol", keep="last")
@@ -1034,4 +1038,136 @@ def render_five_model_comparison():
         for name, result in outputs.items():
             if not result:
                 continue
-            with st.exp
+            with st.expander(f"{name} · {result['status']}", expanded=(result["status"] not in ["Not configured"])):
+                st.markdown(result["text"])
+
+        known_symbols = ranking_df["Symbol"].astype(str).str.upper().tolist()
+        completed = {name: res for name, res in outputs.items() if res and str(res.get("status", "")).startswith("Completed")}
+        if completed:
+            rows, per_model_remarks = [], {}
+            for name, res in completed.items():
+                picks = _parse_model_picks(res.get("text", ""), known_symbols)
+                per_model_remarks[name] = {}
+                for rank_idx, sym in enumerate(picks, start=1):
+                    remark = _extract_remark(res.get("text", ""), sym)
+                    per_model_remarks[name][sym] = remark
+                    rows.append({"Model": name, "Rank": rank_idx, "Symbol": sym, "Remark": remark})
+            if rows:
+                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+            if st.button("Save all model picks to Supabase", key="save_ai_picks_button", use_container_width=True):
+                run_id = db.save_ai_run(models=",".join(completed.keys()), rows_sent=min(40, len(ranking_df)), note="Multi-model comparison")
+                pred_rows = []
+                for name, res in completed.items():
+                    picks = _parse_model_picks(res.get("text", ""), known_symbols)
+                    for idx, sym in enumerate(picks, start=1):
+                        pred_rows.append({"model": name, "rank": idx, "symbol": sym, "remark": per_model_remarks.get(name, {}).get(sym, "")})
+                if pred_rows:
+                    today_str = today_dhaka().isoformat()
+                    n = db.save_ai_predictions(today_str, pred_rows, run_id=run_id)
+                    st.success(f"Saved {n} picks for {today_str}.")
+
+
+render_five_model_comparison()
+
+# ============================================================
+# PRIVATE AI RESEARCH DESK
+# ============================================================
+
+st.divider()
+st.subheader("Private AI Research Desk")
+api_key = _read_app_secret("GROQ_API_KEY")
+assistant_password = _read_app_secret("AI_ASSISTANT_PASSWORD")
+if not api_key or not assistant_password:
+    st.warning("Add GROQ_API_KEY and AI_ASSISTANT_PASSWORD in Streamlit Secrets.")
+else:
+    if "ai_assistant_authenticated" not in st.session_state:
+        st.session_state.ai_assistant_authenticated = False
+    if "ai_assistant_messages" not in st.session_state:
+        st.session_state.ai_assistant_messages = []
+
+    if not st.session_state.ai_assistant_authenticated:
+        with st.form("ai_assistant_login_form"):
+            entered_password = st.text_input("Private assistant password", type="password")
+            login_clicked = st.form_submit_button("Unlock AI assistant")
+        if login_clicked:
+            if hmac.compare_digest(entered_password, assistant_password):
+                st.session_state.ai_assistant_authenticated = True
+                st.rerun()
+            else:
+                st.error("Incorrect password.")
+    else:
+        if st.button("Lock assistant", key="ai_lock_button"):
+            st.session_state.ai_assistant_authenticated = False
+            st.session_state.ai_assistant_messages = []
+            st.rerun()
+
+        for message in st.session_state.ai_assistant_messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+
+        user_prompt = st.chat_input("Ask about rankings, RSI, MACD, risk signals...")
+        if user_prompt:
+            st.session_state.ai_assistant_messages.append({"role": "user", "content": user_prompt[:3000]})
+            with st.chat_message("user"):
+                st.markdown(user_prompt[:3000])
+            ranking_df = ranking if isinstance(ranking, pd.DataFrame) else pd.DataFrame()
+            context = {"retrieved_at_dhaka": now_dhaka().isoformat(), "selected_symbol": selected_symbol, "ranking_top_15": json.loads(ranking_df.head(15).to_json(orient="records")) if not ranking_df.empty else []}
+            system_prompt = "You are the private research assistant inside INVEST-AI BD. Use ONLY supplied context. Never invent facts. Educational research only.\n\nCONTEXT:\n" + json.dumps(context, default=str)
+            chat_messages = [{"role": "system", "content": system_prompt}] + st.session_state.ai_assistant_messages[-10:]
+            try:
+                from groq import Groq
+                client = Groq(api_key=api_key)
+                with st.chat_message("assistant"):
+                    with st.spinner("Analysing..."):
+                        completion = client.chat.completions.create(model="openai/gpt-120b" if False else "openai/gpt-oss-120b", messages=chat_messages, stream=False)
+                        answer = completion.choices[0].message.content or "Empty response."
+                    st.markdown(answer)
+                st.session_state.ai_assistant_messages.append({"role": "assistant", "content": answer})
+            except Exception as exc:
+                st.error(f"AI request failed: {exc}")
+
+# ============================================================
+# PERSISTENT WATCHLIST (DB-backed — consistent across pages)
+# ============================================================
+
+st.divider()
+st.subheader("Personal Watchlist")
+st.caption("Persistent Watchlist stored in Supabase/Postgres (shared with Watchlist page and Stock Research).")
+
+w_a, w_b = st.columns([3, 1])
+with w_a:
+    watch_symbol = st.selectbox("Add a symbol", sorted(prices["symbol"].dropna().astype(str).unique()), key="watchlist_add_symbol")
+with w_b:
+    st.write("")
+    st.write("")
+    if st.button("＋ Add to Watchlist", use_container_width=True, key="main_add_watch_btn"):
+        if watch_symbol:
+            try:
+                db.add_watch(watch_symbol, None, "Added from main dashboard")
+                st.success(f"{watch_symbol} added to persistent watchlist.")
+                st.rerun()
+            except Exception as exc:
+                st.warning(f"Could not save watchlist: {exc}")
+
+try:
+    watched_rows = db.list_watch()
+except Exception:
+    watched_rows = []
+
+if watched_rows:
+    wdf = pd.DataFrame(watched_rows)
+    wdf["symbol"] = wdf["symbol"].astype(str).str.upper()
+    watch_df = prices[prices["symbol"].isin(wdf["symbol"])].copy()
+    cols = [c for c in ["symbol", "ltp", "change", "value", "volume", "price_source"] if c in watch_df.columns]
+    if cols:
+        st.dataframe(watch_df[cols], use_container_width=True, hide_index=True)
+    rm_sym = st.selectbox("Remove symbol from watchlist", wdf["symbol"].tolist(), key="watchlist_remove_symbol")
+    if st.button("Remove selected symbol", key="watchlist_remove_btn"):
+        db.remove_watch(rm_sym)
+        st.rerun()
+else:
+    st.caption("Your persistent watchlist is empty.")
+
+st.divider()
+st.caption("INVEST-AI BD uses source-reported DSE/BDShare data and transparent technical rules. Not financial advice.")
