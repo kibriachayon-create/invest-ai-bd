@@ -731,9 +731,12 @@ st.warning(
 
 with st.expander("Live feed diagnostics", expanded=False):
     st.json(feed_diag)
+        display_prices = prices[["symbol", "ltp", "price_source"]].head(50).copy()
+    display_prices.attrs = {}
+
     st.dataframe(
-        prices[["symbol", "ltp", "price_source"]].head(50),
-        - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True,
+        display_prices,
+        width="stretch",
         hide_index=True,
     )
 
