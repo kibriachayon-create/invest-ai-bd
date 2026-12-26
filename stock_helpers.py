@@ -218,11 +218,12 @@ def call_provider(provider, api_key, model, prompt, timeout=90):
         "with concise rationale, key risk, and confidence. Clearly say this is research, "
         "not a buy/sell instruction."
     )
-    if provider in ("ChatGPT", "Grok", "DeepSeek"):
+    if provider in ("ChatGPT", "Grok", "DeepSeek", "Groq"):
         endpoints = {
             "ChatGPT": "https://api.openai.com/v1/chat/completions",
             "Grok": "https://api.x.ai/v1/chat/completions",
             "DeepSeek": "https://api.deepseek.com/chat/completions",
+            "Groq": "https://api.groq.com/openai/v1/chat/completions",
         }
         url = endpoints[provider]
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
