@@ -1,119 +1,85 @@
 import streamlit as st
 import pandas as pd
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
+import stock_helpers
+from bdshare import get_current_trade_data, get_last_trade_price_data, get_historical_data
 
-st.set_page_config(page_title="Stock Chart", page_icon="📊", layout="wide")
-st.title("📊 Stock chart and indicators")
+st.set_page_config(page_title="Stock Chart and Indicators", layout="wide")
+st.title("📊 Stock Chart and Indicators")
 
+st.markdown("""
+<style>
+.stApp { background: #000000 !important; color: #f3f4f6 !important; }
+[data-testid="stHeader"] { background: #000000 !important; }
+[data-testid="stSidebar"] { background: #050505 !important; }
+section[data-testid="stSidebar"] * { color: #e5e7eb !important; }
+</style>
+""", unsafe_allow_html=True)
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False)
 def load_symbols():
-    from bdshare import get_current_trading_code
-    return sorted(get_current_trading_code()["symbol"].astype(str))
+    frames = []
+    for fn in (get_current_trade_data, get_last_trade_price_data):
+        try:
+            df = fn()
+            if isinstance(df, pd.DataFrame) and not df.empty:
+                df = df.copy()
+                df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
+                sym_col = next((c for c in df.columns if "symbol" in c or "code" in c), None)
+                if sym_col:
+                    frames.append(df[sym_col].astype(str).str.upper().str.strip())
+        except Exception:
+            pass
+    if not frames:
+        return []
+    return sorted([s for s in pd.concat(frames).dropna().unique().tolist() if s and s != "NAN"])
 
+@st.cache_data(ttl=300, show_spinner=False)
+def load_history(symbol, start_str, end_str):
+    try:
+        raw = get_historical_data(start_str, end_str, symbol)
+        if not isinstance(raw, pd.DataFrame) or raw.empty:
+            return pd.DataFrame()
+        df = raw.copy()
+        if isinstance(df.index, pd.DatetimeIndex) or str(df.index.name).lower() in ("date", "datetime"):
+            df = df.reset_index()
+        df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
+        date_col = next((c for c in df.columns if "date" in c), None)
+        if not date_col:
+            return pd.DataFrame()
+        df = df.rename(columns={date_col: "date"})
+        df["date"] = pd.to_datetime(df["date"], errors="coerce", dayfirst=True)
+        for c in ["open", "high", "low", "close", "volume", "ltp"]:
+            if c in df.columns:
+                df[c] = pd.to_numeric(df[c], errors="coerce")
+        if "close" not in df.columns and "ltp" in df.columns:
+            df["close"] = df["ltp"]
+        if "close" not in df.columns:
+            return pd.DataFrame()
+        return df.dropna(subset=["date", "close"]).sort_values("date").reset_index(drop=True)
+    except Exception:
+        return pd.DataFrame()
 
-@st.cache_data(ttl=900, show_spinner=False)
-def load_history(symbol, start, end):
-    from bdshare import get_historical_data
-    df = get_historical_data(start, end, symbol).reset_index()
-    df["date"] = pd.to_datetime(df["date"], errors="coerce")
-    for col in ["open", "high", "low", "close", "volume"]:
-        df[col] = pd.to_numeric(
-            df[col].astype(str).str.replace(",", "", regex=False),
-            errors="coerce")
-    df = df.dropna(subset=["date", "close"])
-    df = df[(df["close"] > 0) & (df["volume"] > 0)]
-    return df.drop_duplicates("date").sort_values("date")
-
-
-def add_indicators(df):
-    close = df["close"]
-    for n in (20, 50, 200):
-        df[f"EMA {n}"] = close.ewm(span=n, adjust=False, min_periods=n).mean()
-    change = close.diff()
-    gain = change.clip(lower=0).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
-    loss = (-change.clip(upper=0)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
-    df["RSI"] = 100 - 100 / (1 + gain / loss)
-    df["MACD"] = (close.ewm(span=12, adjust=False).mean()
-                  - close.ewm(span=26, adjust=False).mean())
-    df["Signal"] = df["MACD"].ewm(span=9, adjust=False).mean()
-    middle = close.rolling(20).mean()
-    spread = 2 * close.rolling(20).std(ddof=0)
-    df["Upper band"] = middle + spread
-    df["Lower band"] = middle - spread
-    # Compare each day's volume with the 20 days before it
-    df["Volume ratio"] = df["volume"] / df["volume"].shift(1).rolling(20).mean()
-    return df
-
-
-try:
-    symbols = load_symbols()
-    symbol = st.selectbox(
-        "Company", symbols,
-        index=symbols.index("GP") if "GP" in symbols else 0)
-    today = datetime.now(ZoneInfo("Asia/Dhaka")).date()
-    with st.spinner("Loading two years of history..."):
-        data = load_history(
-            symbol, str(today - timedelta(days=730)), str(today))
-except Exception as e:
-    st.error(f"Could not load data: {type(e).__name__}: {e}")
+symbols = load_symbols()
+if not symbols:
+    st.error("Could not load DSE symbols.")
     st.stop()
 
-if len(data) < 30:
-    st.warning(f"Only {len(data)} trading days found. Not enough to analyse.")
-    st.stop()
+symbol = st.selectbox("Company", symbols, index=0)
+today = date.today()
+start = today - timedelta(days=550)
+hist = load_history(symbol, start.isoformat(), today.isoformat())
 
-data = add_indicators(data)
-last = data.iloc[-1]
+if not hist.empty:
+    close = hist["close"].astype(float)
+    hist["RSI14"] = 100 - (100 / (1 + close.diff().clip(lower=0).rolling(14).mean() / (-close.diff().clip(upper=0).rolling(14).mean()).replace(0, float("nan"))))
+    vol_avg = hist["volume"].rolling(20, min_periods=5).mean().iloc[-1] if "volume" in hist.columns else float("nan")
+    last_vol = hist["volume"].iloc[-1] if "volume" in hist.columns else float("nan")
+    vol_ratio = last_vol / vol_avg if vol_avg and vol_avg > 0 else float("nan")
 
-st.caption(
-    f"{len(data)} trading days, {data['date'].iloc[0]:%d %b %Y} to "
-    f"{last['date']:%d %b %Y}. Prices are not adjusted for bonus or rights "
-    "shares, which can distort the indicators.")
-
-
-def text(value, fmt=",.2f"):
-    return format(value, fmt) if pd.notna(value) else "Not enough data"
-
-
-a, b, c = st.columns(3)
-a.metric("Last close in history", text(last["close"]))
-b.metric("RSI (14)", text(last["RSI"], ".1f"))
-c.metric("Volume vs 20-day average", text(last["Volume ratio"], ".1f") + "x")
-
-recent = data.tail(180)
-fig = make_subplots(
-    rows=4, cols=1, shared_xaxes=True, vertical_spacing=0.03,
-    row_heights=[0.5, 0.16, 0.17, 0.17])
-
-
-def line(column, row):
-    fig.add_trace(go.Scatter(x=recent["date"], y=recent[column],
-                             name=column), row=row, col=1)
-
-
-for name in ["close", "EMA 20", "EMA 50", "EMA 200", "Upper band", "Lower band"]:
-    line(name, 1)
-fig.add_trace(go.Bar(x=recent["date"], y=recent["volume"], name="Volume"),
-              row=2, col=1)
-line("RSI", 3)
-line("MACD", 4)
-line("Signal", 4)
-fig.update_layout(height=800, margin=dict(l=0, r=0, t=10, b=0),
-                  legend=dict(orientation="h", y=-0.08))
-st.plotly_chart(fig, use_container_width=True)
-
-spikes = recent[recent["Volume ratio"] >= 3]
-st.subheader("Unusual volume days")
-if spikes.empty:
-    st.write("No day with 3 times normal volume in this period.")
-else:
-    st.dataframe(
-        spikes[["date", "close", "volume", "Volume ratio"]].iloc[::-1],
-        use_container_width=True, hide_index=True)
-    st.caption("Check DSE news for these dates. A spike alone proves nothing.")
-
-st.caption("Research information only, not a buy or sell recommendation.")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Last close in history", f"{hist['close'].iloc[-1]:.2f}")
+    c2.metric("RSI (14)", f"{hist['RSI14'].iloc[-1]:.1f}")
+    c3.metric("Volume vs 20-day average", f"{vol_ratio:.1f}x" if pd.notna(vol_ratio) else "—")
+    st.caption(f"{len(hist)} trading days · Prices are not adjusted for bonus or rights shares.")
+    stock_helpers.render_candlestick(symbol, hist)
