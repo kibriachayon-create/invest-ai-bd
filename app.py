@@ -4,6 +4,7 @@ import math
 import hmac
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+from concurrent.futures import ThreadPoolExecutor, wait
 
 import numpy as np
 import pandas as pd
@@ -28,7 +29,7 @@ def today_dhaka():
     return now_dhaka().date()
 
 
-APP_VERSION = "5.2.0"
+APP_VERSION = "5.2.1"
 HISTORY_DAYS = 550
 SEASONALITY_DAYS = 1700
 FRESHNESS_DAYS = 5
@@ -475,6 +476,12 @@ if prices.empty:
 prices["ltp"] = to_number(prices["ltp"])
 prices["price_source"] = prices.get("price_source", pd.Series("Unknown", index=prices.index)).fillna("Unknown").astype(str).str.strip()
 
+# --- Value fallback: compute value = ltp * volume when BDShare value is 0/NaN ---
+prices["volume"] = to_number(prices["volume"]) if "volume" in prices.columns else 0.0
+prices["value"] = to_number(prices["value"]) if "value" in prices.columns else np.nan
+calc_val = prices["ltp"].fillna(0) * prices["volume"].fillna(0)
+prices["value"] = prices["value"].where(prices["value"].notna() & (prices["value"] > 0), calc_val)
+
 st.session_state["price_lookup"] = {str(r["symbol"]).upper(): float(r["ltp"]) for _, r in prices.iterrows() if pd.notna(r["ltp"]) and float(r["ltp"]) > 0}
 
 positive_prices = prices[prices["ltp"].notna() & prices["ltp"].gt(0)].copy()
@@ -505,7 +512,7 @@ if min_value_lakh > 0 and candidates["ranking_activity"].notna().any() and ranki
 selected_symbols = candidates["symbol"].dropna().drop_duplicates().tolist()
 
 # ============================================================
-# MARKET INTELLIGENCE (using valid_prices only — consistent)
+# MARKET INTELLIGENCE
 # ============================================================
 
 st.subheader("Market Intelligence")
@@ -533,21 +540,42 @@ if not market_df.empty:
             st.plotly_chart(fig, use_container_width=True)
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_sector_category_maps(symbols_tuple):
+# --- Fast parallel sector map (top 35 active symbols, max 6s timeout) ---
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_sector_category_maps(symbols_tuple, max_symbols=35):
     sec_map, cat_map = {}, {}
-    for s in symbols_tuple:
-        det, err = load_company_details(s)
-        if det and not err:
-            p = stock_helpers.extract_profile(det)
-            if p.get("sector"):
-                sec_map[s] = p["sector"]
-            if p.get("category"):
-                cat_map[s] = p["category"]
+    subset = list(symbols_tuple)[:max_symbols]
+
+    def _fetch(sym):
+        try:
+            det, err = load_company_details(sym)
+            if det and not err:
+                p = stock_helpers.extract_profile(det)
+                return sym, p.get("sector") or "", p.get("category") or ""
+        except Exception:
+            pass
+        return sym, "", ""
+
+    try:
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            futs = [ex.submit(_fetch, s) for s in subset]
+            done, _ = wait(futs, timeout=6)
+            for f in done:
+                try:
+                    sym, sec, cat = f.result(timeout=1)
+                    if sec:
+                        sec_map[sym] = sec
+                    if cat:
+                        cat_map[sym] = cat
+                except Exception:
+                    continue
+    except Exception:
+        pass
     return sec_map, cat_map
 
 
-sector_map, category_map = get_sector_category_maps(tuple(selected_symbols))
+top_active = valid_prices.sort_values("value", ascending=False)["symbol"].dropna().unique().tolist() if "value" in valid_prices.columns else selected_symbols[:35]
+sector_map, category_map = get_sector_category_maps(tuple(top_active[:35]), 35)
 
 st.markdown("#### Market Heatmap")
 stock_helpers.render_sector_heatmap(valid_prices, sector_map)
@@ -1120,7 +1148,7 @@ else:
                 client = Groq(api_key=api_key)
                 with st.chat_message("assistant"):
                     with st.spinner("Analysing..."):
-                        completion = client.chat.completions.create(model="openai/gpt-120b" if False else "openai/gpt-oss-120b", messages=chat_messages, stream=False)
+                        completion = client.chat.completions.create(model="openai/gpt-oss-120b", messages=chat_messages, stream=False)
                         answer = completion.choices[0].message.content or "Empty response."
                     st.markdown(answer)
                 st.session_state.ai_assistant_messages.append({"role": "assistant", "content": answer})
@@ -1128,7 +1156,7 @@ else:
                 st.error(f"AI request failed: {exc}")
 
 # ============================================================
-# PERSISTENT WATCHLIST (DB-backed — consistent across pages)
+# PERSISTENT WATCHLIST (DB-backed)
 # ============================================================
 
 st.divider()
