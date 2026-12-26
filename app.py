@@ -23,7 +23,7 @@ DHAKA = ZoneInfo("Asia/Dhaka")
 def now_dhaka():
     return datetime.now(DHAKA)
 
-APP_VERSION = "4.5.0"
+APP_VERSION = "4.6.0"
 HISTORY_DAYS = 550
 FRESHNESS_DAYS = 5
 
@@ -930,10 +930,9 @@ if selected_symbol:
 st.divider()
 st.subheader("04 · Shareholding movement scanner")
 st.caption(
-    "Scans company shareholding tables for changes between the two latest "
-    "reported dates. Positive changes in director, government, institutional "
-    "and foreign holdings are treated as positive; public holding change is "
-    "displayed but not scored. Results are saved to the database."
+    "Scans company shareholding tables for changes between reported periods. "
+    "Positive changes in director, government, institutional and foreign holdings are treated as positive; "
+    "public holding change is displayed but not scored. Results are saved to the database."
 )
 
 if st.button("Scan DSE universe for ownership changes", key="ownership_scan_button", use_container_width=True):
@@ -943,8 +942,9 @@ if st.button("Scan DSE universe for ownership changes", key="ownership_scan_butt
     ownership_progress = st.progress(0.0)
     ownership_status = st.empty()
 
-    for idx, symbol in enumerate(selected_symbols):
-        ownership_status.write(f"Checking {symbol} ({idx + 1}/{len(selected_symbols)})")
+    scan_symbols = selected_symbols if selected_symbols else prices["symbol"].dropna().unique().tolist()
+    for idx, symbol in enumerate(scan_symbols):
+        ownership_status.write(f"Checking {symbol} ({idx + 1}/{len(scan_symbols)})")
         raw_details, detail_error = load_company_details(symbol)
         if raw_details is not None and not detail_error:
             res = find_shareholding_changes(raw_details)
@@ -955,17 +955,22 @@ if st.button("Scan DSE universe for ownership changes", key="ownership_scan_butt
                     "Previous date": res["prev_date"].date() if hasattr(res["prev_date"], "date") else res["prev_date"],
                 }
                 core_positive = 0
+                core_available = 0
                 for cat in ["director", "govt", "institute", "foreign", "public"]:
                     ch = res["changes"].get(cat)
+                    lv = res["latest_values"].get(cat)
+                    if lv is not None:
+                        row[f"{cat.title()} latest %"] = round(float(lv), 2)
                     if ch is not None:
-                        row[f"{cat.title()} change"] = round(ch, 4)
-                        row[f"{cat.title()} latest %"] = round(res["latest_values"].get(cat, float("nan")), 2)
-                        if cat in ["director", "govt", "institute", "foreign"] and ch > 0:
-                            core_positive += 1
-                row["Positive core categories"] = f"{core_positive}/4"
+                        row[f"{cat.title()} change"] = round(float(ch), 4)
+                        if cat in ["director", "govt", "institute", "foreign"]:
+                            core_available += 1
+                            if ch > 0:
+                                core_positive += 1
+                row["Positive core categories"] = f"{core_positive}/{max(core_available, 1)}"
                 row["Core positive count"] = core_positive
                 ownership_rows.append(row)
-        ownership_progress.progress((idx + 1) / max(len(selected_symbols), 1))
+        ownership_progress.progress((idx + 1) / max(len(scan_symbols), 1))
 
     ownership_status.empty()
     ownership_progress.empty()
@@ -980,7 +985,7 @@ if st.button("Scan DSE universe for ownership changes", key="ownership_scan_butt
         today_str = now_dhaka().date().isoformat()
         saved_count = db.save_ownership_scan(today_str, ownership_df.to_dict(orient="records"))
         st.success(
-            f"Found shareholding-change data for {ownership_df['Symbol'].nunique()} companies "
+            f"Found shareholding data for {ownership_df['Symbol'].nunique()} companies "
             f"({saved_count} rows saved to database for {today_str})."
         )
 
@@ -994,15 +999,13 @@ if st.button("Scan DSE universe for ownership changes", key="ownership_scan_butt
         )
     else:
         st.warning(
-            "No shareholding tables with at least two date rows were found. "
-            "Some companies may only publish a single-period snapshot; run the "
-            "scan again after the next disclosure."
+            "No shareholding data found in company-detail responses. "
+            "Run again after the next DSE disclosure."
         )
 
-# Load latest saved scan from database so it persists across reboots
 st.markdown("##### Saved Ownership Movement Scans (from database)")
-saved_date = db.latest_ownership_scan_date()
-if saved_date:
+saved_date = db.latest_ownership_scan_date() if hasattr(db, "latest_ownership_scan_date") else None
+if saved_date and hasattr(db, "list_ownership_scans"):
     saved_rows = db.list_ownership_scans(saved_date)
     if saved_rows:
         st.info(f"Showing saved scan from **{saved_date}** (loaded from database).")
