@@ -14,18 +14,19 @@ import plotly.graph_objects as go
 import streamlit as st
 import ta
 
-# ---- Portfolio assistant wiring (NEW) ----
+# ---- Portfolio assistant wiring ----
 import db
 from ai_context import enrich_prompt
+import stock_helpers
 db.init_db()
-# ------------------------------------------
+# ------------------------------------
 
 DHAKA = ZoneInfo("Asia/Dhaka")
 
 def now_dhaka():
     return datetime.now(DHAKA)
 
-APP_VERSION = "4.2.0"
+APP_VERSION = "4.3.0"
 HISTORY_DAYS = 550
 DEFAULT_RANKING_LIMIT = 50
 FRESHNESS_DAYS = 5
@@ -638,13 +639,13 @@ prices["price_source"] = (
     .str.strip()
 )
 
-# ---- populate price_lookup for Portfolio page (NEW) ----
+# ---- populate price_lookup for Portfolio page ----
 st.session_state["price_lookup"] = {
     str(r["symbol"]).upper(): float(r["ltp"])
     for _, r in prices.iterrows()
     if pd.notna(r["ltp"]) and float(r["ltp"]) > 0
 }
-# --------------------------------------------------------
+# --------------------------------------------------
 
 positive_prices = prices[prices["ltp"].notna() & prices["ltp"].gt(0)].copy()
 current_feed_prices = positive_prices[
@@ -904,13 +905,17 @@ if selected_symbol:
             f"{len(selected_history)} rows"
         )
 
-        price_fig = go.Figure()
-        price_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history["close"], name="Close"))
-        for col in ["SMA20", "SMA50", "EMA20", "EMA50"]:
-            if col in selected_history:
-                price_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history[col], name=col))
-        price_fig.update_layout(title=f"{selected_symbol} · Price & moving averages", xaxis_title="Date", yaxis_title="BDT", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=12,r=12,t=55,b=12), height=390, font=dict(color="#dce8f4"))
-        st.plotly_chart(price_fig, use_container_width=True)
+        tab_line, tab_candle = st.tabs(["Line chart (MAs)", "Candlestick + Volume (StockNow style)"])
+        with tab_line:
+            price_fig = go.Figure()
+            price_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history["close"], name="Close"))
+            for col in ["SMA20", "SMA50", "EMA20", "EMA50"]:
+                if col in selected_history:
+                    price_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history[col], name=col))
+            price_fig.update_layout(title=f"{selected_symbol} · Price & moving averages", xaxis_title="Date", yaxis_title="BDT", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=12,r=12,t=55,b=12), height=390, font=dict(color="#dce8f4"))
+            st.plotly_chart(price_fig, use_container_width=True)
+        with tab_candle:
+            stock_helpers.render_candlestick(selected_symbol, selected_history)
 
         rsi_fig = px.line(selected_history, x="date", y="RSI14", title="RSI (14)")
         rsi_fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=300, font=dict(color="#dce8f4"))
@@ -961,6 +966,7 @@ if selected_symbol:
         if details_error:
             st.caption(f"Company details unavailable: {details_error}")
         elif details is not None:
+            stock_helpers.render_fundamentals(details, pe_norm if not pe_norm.empty else None, selected_symbol)
             scalar_rows = extract_scalar_details(details)
             if scalar_rows:
                 st.write("Company profile & reported fundamentals")
@@ -1050,6 +1056,8 @@ if st.button("Scan DSE universe for ownership changes", key="ownership_scan_butt
             "Some companies may only publish a single-period snapshot; run the "
             "scan again after the next disclosure."
         )
+
+st.subheader("05  ·  Live market watch")
 watch_cols = [c for c in ["symbol", "ltp", "change", "trade", "value", "volume", "price_source"] if c in valid_prices.columns]
 if watch_cols:
     movers = valid_prices.copy()
@@ -1229,12 +1237,10 @@ def render_private_ai_assistant():
         with st.chat_message("user"):
             st.markdown(user_prompt[:3000])
 
-        # ---- portfolio-aware prompt (NEW) ----
         enriched_prompt = enrich_prompt(
             user_prompt[:3000],
             st.session_state.get("price_lookup", {})
         )
-        # --------------------------------------
 
         system_prompt = (
             "You are the private research assistant inside INVEST-AI BD, a Bangladesh DSE "
@@ -1286,11 +1292,11 @@ def render_private_ai_assistant():
 # FIVE-MODEL AI STOCK RESEARCH COMPARISON
 # ============================================================
 AI_PROVIDERS = {
-    "ChatGPT": {"secret": "OPENAI_API_KEY", "model_secret": "OPENAI_MODEL", "default_model": "gpt-6.1-terra"},
-    "Claude": {"secret": "ANTHROPIC_API_KEY", "model_secret": "ANTHROPIC_MODEL", "default_model": "claude-sonnet-5-6"},
-    "Grok": {"secret": "XAI_API_KEY", "model_secret": "XAI_MODEL", "default_model": "grok-4.7"},
-    "DeepSeek": {"secret": "DEEPSEEK_API_KEY", "model_secret": "DEEPSEEK_MODEL", "default_model": "deepseek-flash"},
-    "Gemini": {"secret": "GEMINI_API_KEY", "model_secret": "GEMINI_MODEL", "default_model": "gemini-3.8-flash"},
+    "ChatGPT":  {"secret": "OPENAI_API_KEY",    "model_secret": "OPENAI_MODEL",    "default_model": "gpt-4o-mini"},
+    "Claude":   {"secret": "ANTHROPIC_API_KEY", "model_secret": "ANTHROPIC_MODEL", "default_model": "claude-3-5-sonnet-20241022"},
+    "Grok":     {"secret": "XAI_API_KEY",       "model_secret": "XAI_MODEL",       "default_model": "grok-2-latest"},
+    "DeepSeek": {"secret": "DEEPSEEK_API_KEY",  "model_secret": "DEEPSEEK_MODEL",  "default_model": "deepseek-chat"},
+    "Gemini":   {"secret": "GEMINI_API_KEY",    "model_secret": "GEMINI_MODEL",    "default_model": "gemini-1.5-flash"},
 }
 
 
@@ -1303,41 +1309,7 @@ def _secret_value(name, default=""):
 
 
 def _provider_request(provider, api_key, model, prompt):
-    timeout = 75
-    if provider in ("ChatGPT", "Grok", "DeepSeek"):
-        endpoints = {
-            "ChatGPT": "https://api.openai.com/v1/chat/completions",
-            "Grok": "https://api.x.ai/v1/chat/completions",
-            "DeepSeek": "https://api.deepseek.com/chat/completions",
-        }
-        response = requests.post(
-            endpoints[provider],
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={"model": model, "messages": [
-                {"role": "system", "content": "You are a cautious Bangladesh DSE equity research analyst. Use only supplied data. Never invent facts. Return five ranked candidate symbols from the supplied list, with concise rationale, key risk, and confidence. Clearly say this is research, not a buy/sell instruction."},
-                {"role": "user", "content": prompt}], "temperature": 0.2},
-            timeout=timeout,
-        )
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
-    if provider == "Claude":
-        response = requests.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={"model": model, "max_tokens": 1800, "temperature": 0.2,
-                  "system": "You are a cautious Bangladesh DSE equity research analyst. Use only supplied data; never invent facts. Return five ranked candidate symbols, concise rationale, key risk and confidence. This is research, not a buy/sell instruction.",
-                  "messages": [{"role": "user", "content": prompt}]}, timeout=timeout)
-        response.raise_for_status()
-        return "\n".join(x.get("text", "") for x in response.json().get("content", []))
-    if provider == "Gemini":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        response = requests.post(url, headers={"Content-Type": "application/json"},
-            json={"systemInstruction": {"parts": [{"text": "You are a cautious Bangladesh DSE equity research analyst. Use only supplied data; never invent facts. Return five ranked candidate symbols, concise rationale, key risk and confidence. This is research, not a buy/sell instruction."}]},
-                  "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                  "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1800}}, timeout=timeout)
-        response.raise_for_status()
-        return "\n".join(p.get("text", "") for p in response.json()["candidates"][0]["content"]["parts"] if "text" in p)
-    raise ValueError("Unsupported provider")
+    return stock_helpers.call_provider(provider, api_key, model, prompt, timeout=90)
 
 
 def render_five_model_comparison():
@@ -1355,9 +1327,21 @@ def render_five_model_comparison():
     if missing:
         st.info("Configure optional provider keys in Streamlit Cloud → App → Settings → Secrets. Missing: " + ", ".join(missing) + ". The dashboard remains fully usable without them.")
     st.caption(f"The five-model comparison is opt-in. It sends {len(ranking):,} ranked DSE rows and the available technical fields to each provider whose API key you configure. API usage may incur charges or be subject to provider limits. No personal data is included.")
+    if st.button("🔌 Test all provider connections", use_container_width=True):
+        for _name, _cfg in AI_PROVIDERS.items():
+            _key = ready.get(_name, "")
+            if not _key:
+                st.warning(f"{_name}: Not configured")
+                continue
+            _model = _secret_value(_cfg["model_secret"], _cfg["default_model"])
+            _ok, _msg = stock_helpers.test_provider(_name, _key, _model)
+            if _ok:
+                st.success(f"{_name} · {_model}: {_msg}")
+            else:
+                st.error(f"{_name} · {_model}: {_msg}")
     if st.button("Run five-model comparison", type="primary", disabled=not any(ready.values()), use_container_width=True):
         prompt_cols = [c for c in ["Rank", "Symbol", "score", "rating", "rsi", "return_5d", "return_20d", "LTP", "Traded Value", "Volume", "History Age (days)"] if c in ranking.columns]
-        candidate_payload = ranking[prompt_cols].replace({np.nan: None}).to_dict(orient="records")
+        candidate_payload = ranking.head(150)[prompt_cols].replace({np.nan: None}).to_dict(orient="records")
         prompt = ("Review the COMPLETE eligible DSE technical-ranking universe supplied below and select up to FIVE stocks only from this candidate list. Do not invent symbols or external facts. "
                   "Prioritise signal quality, liquidity and risk; if evidence is weak, say so. "
                   "Return a numbered list with Symbol, data-based rationale, key risk, and confidence (low/medium/high). "
@@ -1374,7 +1358,7 @@ def render_five_model_comparison():
                     answer = _provider_request(name, key, model, prompt)
                     outputs[name] = {"status": f"Completed · {model}", "text": answer}
                 except Exception as exc:
-                    outputs[name] = {"status": "Request failed", "text": f"{type(exc).__name__}: check provider key, model access, quota, and deployment logs."}
+                    outputs[name] = {"status": "Request failed", "text": str(exc)}
             progress_ai.progress(idx / len(AI_PROVIDERS))
         progress_ai.empty()
         st.session_state["five_model_outputs"] = outputs
