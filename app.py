@@ -19,7 +19,12 @@ import ta
 # ============================================================
 
 DHAKA = ZoneInfo("Asia/Dhaka")
-APP_VERSION = "3.2.0"
+
+def now_dhaka():
+    """Return the current timezone-aware Bangladesh local time."""
+    return datetime.now(DHAKA)
+
+APP_VERSION = "3.3.1"
 HISTORY_DAYS = 550
 DEFAULT_RANKING_LIMIT = 50
 FRESHNESS_DAYS = 5
@@ -31,108 +36,61 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ---------------------- Institutional visual system ----------------------
-INSTITUTIONAL_CSS = """
+# --------------------- Institutional hybrid design system ---------------------
+st.markdown("""
 <style>
 :root {
-  --iabd-bg: #07111f;
-  --iabd-panel: #0d1b2d;
-  --iabd-panel-2: #10233a;
-  --iabd-border: rgba(125, 164, 205, .20);
-  --iabd-text: #e8f0fa;
-  --iabd-muted: #91a5bd;
-  --iabd-blue: #4da3ff;
-  --iabd-teal: #21c7b7;
-  --iabd-green: #22c783;
+  --ia-bg: #081321; --ia-panel: #101f31; --ia-panel-2: #14283d;
+  --ia-line: rgba(153,181,207,.18); --ia-text: #eaf1f8;
+  --ia-muted: #9db0c4; --ia-cyan: #55d6d0; --ia-blue: #75a9ff;
+  --ia-gold: #d8b879; --ia-green: #53d6a0;
 }
-.stApp {
-  background: radial-gradient(ellipse at 12% 0%, rgba(31, 93, 151, .20), transparent 36%),
-              linear-gradient(145deg, #07111f 0%, #091727 48%, #07111f 100%);
-  color: var(--iabd-text);
-}
-[data-testid="stHeader"] { background: rgba(7,17,31,.88); }
-[data-testid="stToolbar"] { right: 1rem; }
-.block-container { max-width: 1600px; padding-top: 1.35rem; padding-bottom: 2.5rem; }
-section[data-testid="stSidebar"] {
-  background: linear-gradient(180deg, #0c1b2d 0%, #091525 100%);
-  border-right: 1px solid var(--iabd-border);
-}
-section[data-testid="stSidebar"] > div { padding-top: 1.2rem; }
-h1, h2, h3, h4 { color: #f3f7fc !important; letter-spacing: -.025em; }
-p, label, .stMarkdown { color: #d4dfec; }
-.iabd-header {
-  display:flex; align-items:center; justify-content:space-between; gap:1rem;
-  padding:1.15rem 1.4rem; margin:0 0 1.2rem 0;
-  border:1px solid rgba(104,159,215,.28); border-radius:18px;
-  background:linear-gradient(105deg, rgba(18,43,69,.96), rgba(10,26,45,.94));
-  box-shadow:0 12px 34px rgba(0,0,0,.20);
-}
-.iabd-brand {font-size:1.55rem; font-weight:800; letter-spacing:-.04em; color:#f4f8ff;}
-.iabd-brand span {color:#55aaff;}
-.iabd-tag {font-size:.83rem; color:#9eb3ca; margin-top:.2rem;}
-.iabd-meta {text-align:right; color:#a9bdd2; font-size:.82rem; line-height:1.55;}
-.iabd-meta strong {color:#e8f3ff; font-weight:650;}
-.iabd-section {
-  border-bottom:1px solid rgba(125,164,205,.18); padding-bottom:.45rem; margin:1.4rem 0 .9rem;
-}
-[data-testid="stMetric"] {
-  background:linear-gradient(145deg, rgba(17,39,63,.96), rgba(11,27,45,.96));
-  border:1px solid var(--iabd-border); border-radius:14px;
-  padding: .9rem 1rem; box-shadow:0 8px 22px rgba(0,0,0,.12);
-}
-[data-testid="stMetricLabel"] { color:#9eb2c9 !important; font-size:.82rem; }
-[data-testid="stMetricValue"] { color:#f2f7fd !important; font-weight:750; }
-[data-testid="stMetricDelta"] { font-size:.8rem; }
-[data-testid="stDataFrame"], [data-testid="stTable"] {
-  border:1px solid var(--iabd-border); border-radius:12px; overflow:hidden;
-}
-.stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button {
-  border:1px solid rgba(77,163,255,.55); border-radius:10px;
-  background:linear-gradient(110deg,#174b7b,#126b78); color:#fff; font-weight:650;
-  transition:all .18s ease;
-}
-.stButton > button:hover, .stDownloadButton > button:hover {border-color:#65c5ff; color:#fff; transform:translateY(-1px);}
-input, textarea, [data-baseweb="select"] > div {
-  background-color:#0d1c2e !important; border-color:rgba(125,164,205,.28) !important;
-}
-[data-testid="stExpander"] {
-  border:1px solid var(--iabd-border); border-radius:12px; background:rgba(13,27,45,.58);
-}
-hr {border-color:rgba(125,164,205,.18) !important;}
-.stCaption, [data-testid="stCaptionContainer"] {color:var(--iabd-muted) !important;}
-@media (max-width: 760px) {
-  .block-container {padding-left:1rem; padding-right:1rem;}
-  .iabd-header {align-items:flex-start; flex-direction:column; padding:1rem;}
-  .iabd-meta {text-align:left;}
-  .iabd-brand {font-size:1.3rem;}
-}
+.stApp { background: radial-gradient(ellipse at 8% 0%, #17334c 0%, #0b1929 38%, #07111e 100%); color: var(--ia-text); }
+[data-testid="stHeader"] { background: rgba(7,17,30,.72); }
+[data-testid="stSidebar"] { background: linear-gradient(180deg,#102237 0%,#0a1726 100%); border-right: 1px solid var(--ia-line); }
+.block-container { max-width: 1600px; padding-top: 1.35rem; padding-bottom: 3rem; }
+section[data-testid="stSidebar"] * { color: #dce8f4; }
+.ia-hero { border: 1px solid rgba(117,169,255,.27); border-radius: 20px; padding: 1.45rem 1.7rem;
+  background: linear-gradient(112deg,rgba(20,42,64,.97),rgba(12,29,47,.92) 58%,rgba(30,49,65,.88));
+  box-shadow: 0 18px 55px rgba(0,0,0,.22); margin: .2rem 0 1.15rem 0; position: relative; overflow: hidden; }
+.ia-hero:after { content:""; position:absolute; width:260px; height:260px; right:-80px; top:-145px; border:1px solid rgba(85,214,208,.23); border-radius:50%; box-shadow:0 0 0 25px rgba(85,214,208,.035),0 0 0 55px rgba(117,169,255,.025); }
+.ia-kicker { color:var(--ia-cyan); letter-spacing:.19em; font-size:.69rem; font-weight:800; text-transform:uppercase; }
+.ia-title { color:#f4f7fb; font-size:clamp(1.65rem,3vw,2.45rem); font-weight:800; letter-spacing:-.045em; line-height:1.12; margin:.35rem 0; }
+.ia-subtitle { color:#aebfd0; font-size:.9rem; margin-top:.4rem; }
+.ia-pill { display:inline-block; border:1px solid rgba(216,184,121,.45); color:#e6cc98; border-radius:99px; padding:.28rem .7rem; font-size:.68rem; letter-spacing:.08em; text-transform:uppercase; }
+[data-testid="stMetric"] { background:linear-gradient(145deg,rgba(20,40,61,.96),rgba(13,29,45,.96)); border:1px solid var(--ia-line); padding: .85rem 1rem; border-radius:14px; box-shadow:0 8px 22px rgba(0,0,0,.12); }
+[data-testid="stMetricLabel"] { color:#9fb3c8 !important; font-size:.78rem !important; }
+[data-testid="stMetricValue"] { color:#f1f6fb !important; font-weight:750 !important; }
+[data-testid="stMetricDelta"] { font-size:.75rem !important; }
+.stTabs [data-baseweb="tab-list"] { gap:.4rem; border-bottom:1px solid var(--ia-line); }
+.stTabs [data-baseweb="tab"] { background:rgba(16,31,49,.7); border-radius:9px 9px 0 0; padding:.55rem .95rem; }
+.stTabs [aria-selected="true"] { color:var(--ia-cyan) !important; border-bottom:2px solid var(--ia-cyan) !important; }
+[data-testid="stExpander"] { border:1px solid var(--ia-line); border-radius:12px; background:rgba(13,28,44,.48); }
+.stButton > button, .stDownloadButton > button { border-radius:10px; border:1px solid rgba(85,214,208,.38); font-weight:650; }
+.stButton > button[kind="primary"] { background:linear-gradient(100deg,#176c79,#245b91); color:white; }
+[data-testid="stDataFrame"] { border:1px solid var(--ia-line); border-radius:12px; overflow:hidden; }
+hr { border-color:var(--ia-line); }
+h1,h2,h3 { letter-spacing:-.025em; }
+@media (max-width: 760px) { .block-container {padding-left:1rem;padding-right:1rem;} .ia-hero {padding:1.1rem;} }
 </style>
-"""
-st.markdown(INSTITUTIONAL_CSS, unsafe_allow_html=True)
-
-st.markdown(
-    f"""
-    <div class="iabd-header">
-      <div>
-        <div class="iabd-brand">INVEST-<span>AI</span> BD</div>
-        <div class="iabd-tag">Institutional research terminal · Bangladesh equity market</div>
-      </div>
-      <div class="iabd-meta">
-        <strong>Dhaka, Bangladesh</strong><br>
-        {now_dhaka().strftime('%A, %d %b %Y · %I:%M %p')} BDT<br>
-        Version {APP_VERSION} · Research &amp; analytics
-      </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
+<div class="ia-hero">
+  <div class="ia-kicker">Bangladesh equity intelligence · Institutional research suite</div>
+  <div class="ia-title">INVEST-AI <span style="color:#55d6d0">BD</span></div>
+  <div style="display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;margin-top:.65rem">
+    <span class="ia-pill">Institutional hybrid terminal</span>
+    <span class="ia-subtitle">Market analytics · Technical research · Private AI intelligence</span>
+  </div>
+</div>
+""", unsafe_allow_html=True)
+st.caption(
+    f"Version {APP_VERSION} · Bangladesh equity research · "
+    "For research and education; not a buy/sell instruction."
 )
-st.caption("Source-reported DSE/BDShare data · For research and education, not a buy/sell instruction.")
+
+# Apply a consistent premium terminal palette to every Plotly chart.
+px.defaults.template = "plotly_dark"
 
 # ------------------------- Utilities -------------------------
-
-def now_dhaka():
-    return datetime.now(DHAKA)
-
 
 def to_number(series):
     """Convert numeric-looking values to float; invalid values become NaN."""
@@ -668,7 +626,7 @@ selected_symbols = (
 
 # ---------------------------- Dashboard ----------------------------
 
-st.subheader("Market overview")
+st.subheader("01  ·  Market intelligence")
 m1, m2, m3, m4, m5 = st.columns(5)
 m1.metric("Market status", market_status)
 m2.metric("Listed instruments received", f"{len(prices):,}")
@@ -699,7 +657,7 @@ with st.expander("Live feed diagnostics", expanded=False):
 # Market index history
 market_df = normalize_columns(market_info)
 if not market_df.empty:
-    st.subheader("DSE market trend")
+    st.subheader("DSEX  ·  Market trend")
     date_col = next((c for c in market_df.columns if c in ["date", "trading_date", "datetime"]), None)
     dsex_col = next((c for c in market_df.columns if "dsex" in c), None)
     if date_col and dsex_col:
@@ -708,6 +666,8 @@ if not market_df.empty:
         chart_df = market_df.dropna(subset=[date_col, dsex_col]).sort_values(date_col)
         if not chart_df.empty:
             fig = px.line(chart_df, x=date_col, y=dsex_col, title="DSEX index")
+            fig.update_traces(line=dict(width=2.8, color="#55d6d0"), fill="tozeroy", fillcolor="rgba(85,214,208,0.08)")
+            fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=12,r=12,t=55,b=12), height=360, font=dict(color="#dce8f4"), title_font=dict(size=16))
             st.plotly_chart(fig, use_container_width=True)
     else:
         st.caption("Market summary returned, but DSEX/date columns could not be identified.")
@@ -717,7 +677,7 @@ else:
 
 # ----------------------- Historical analysis engine -----------------------
 
-st.subheader("Technical analysis and stock ranking")
+st.subheader("02  ·  Technical research & stock ranking")
 st.write(
     f"Analysing up to {len(selected_symbols)} symbols, ordered by {ranking_method.lower()}. "
     f"Historical lookback: approximately {HISTORY_DAYS} calendar days."
@@ -864,7 +824,7 @@ else:
 
 # ------------------------ Individual stock research ------------------------
 
-st.subheader("Individual stock research")
+st.subheader("03  ·  Instrument research")
 available_symbols = sorted(set(prices["symbol"].dropna().astype(str).tolist()))
 default_symbol = ranking.iloc[0]["Symbol"] if not ranking.empty else (available_symbols[0] if available_symbols else "")
 selected_symbol = st.selectbox(
@@ -902,10 +862,11 @@ if selected_symbol:
         for col in ["SMA20", "SMA50", "EMA20", "EMA50"]:
             if col in selected_history:
                 price_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history[col], name=col))
-        price_fig.update_layout(title=f"{selected_symbol} price and moving averages", xaxis_title="Date", yaxis_title="BDT")
+        price_fig.update_layout(title=f"{selected_symbol} · Price & moving averages", xaxis_title="Date", yaxis_title="BDT", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=12,r=12,t=55,b=12), height=390, font=dict(color="#dce8f4"))
         st.plotly_chart(price_fig, use_container_width=True)
 
         rsi_fig = px.line(selected_history, x="date", y="RSI14", title="RSI (14)")
+        rsi_fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=300, font=dict(color="#dce8f4"))
         rsi_fig.add_hline(y=70, line_dash="dash")
         rsi_fig.add_hline(y=30, line_dash="dash")
         st.plotly_chart(rsi_fig, use_container_width=True)
@@ -914,7 +875,7 @@ if selected_symbol:
         macd_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history["MACD"], name="MACD"))
         macd_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history["MACD_Signal"], name="Signal"))
         macd_fig.add_trace(go.Bar(x=selected_history["date"], y=selected_history["MACD_Histogram"], name="Histogram"))
-        macd_fig.update_layout(title="MACD")
+        macd_fig.update_layout(title="MACD", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=300, font=dict(color="#dce8f4"))
         st.plotly_chart(macd_fig, use_container_width=True)
 
         st.markdown("**Recent technical indicators**")
@@ -971,7 +932,7 @@ if selected_symbol:
 
 # --------------------------- Market movers ---------------------------
 
-st.subheader("Live market watch")
+st.subheader("04  ·  Live market watch")
 watch_cols = [c for c in ["symbol", "ltp", "change", "trade", "value", "volume", "price_source"] if c in valid_prices.columns]
 if watch_cols:
     movers = valid_prices.copy()
@@ -992,7 +953,7 @@ with st.expander("DSE news and announcements", expanded=False):
 
 # --------------------------- Risk framework ---------------------------
 
-st.subheader("Risk and position-sizing calculator")
+st.subheader("05  ·  Risk & position sizing")
 st.caption("Illustrative arithmetic only. It does not determine whether a stock is suitable.")
 risk_a, risk_b, risk_c = st.columns(3)
 with risk_a:
@@ -1101,7 +1062,7 @@ def build_ai_market_context():
 
 def render_private_ai_assistant():
     st.divider()
-    st.subheader("🤖 Private AI Research Assistant")
+    st.subheader("06  ·  Private AI research desk")
     st.caption(
         "Ask questions about the dashboard's ranking, technical indicators and market diagnostics. "
         "The assistant uses the current app data snapshot and does not execute trades."
