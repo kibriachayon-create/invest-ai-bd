@@ -11,10 +11,21 @@ import streamlit as st
 
 
 # ============================================================
-# Basic helpers
+# Basic helpers (FIXED: handles both scalar and Series)
 # ============================================================
 
 def to_num(v):
+    if isinstance(v, pd.Series):
+        return pd.to_numeric(
+            v.astype(str)
+            .str.replace(",", "", regex=False)
+            .str.replace("%", "", regex=False)
+            .str.strip()
+            .replace({"": np.nan, "-": np.nan, "—": np.nan, "--": np.nan, "None": np.nan, "nan": np.nan, "N/A": np.nan}),
+            errors="coerce",
+        )
+    if isinstance(v, (list, tuple, np.ndarray)):
+        return to_num(pd.Series(v))
     if v is None:
         return np.nan
     if isinstance(v, (int, float, np.number)):
@@ -60,9 +71,7 @@ def iter_detail_tables(value, prefix="Company data"):
             yield prefix, value.copy()
     elif isinstance(value, dict):
         for key, child in value.items():
-            yield from iter_detail_tables(
-                child, f"{prefix} · {str(key).replace('_', ' ').title()}"
-            )
+            yield from iter_detail_tables(child, f"{prefix} · {str(key).replace('_', ' ').title()}")
     elif isinstance(value, (list, tuple)) and value:
         try:
             frame = pd.DataFrame(value)
@@ -77,14 +86,8 @@ def _flatten_all(obj, prefix=""):
     if isinstance(obj, pd.DataFrame):
         if not obj.empty:
             cols = {str(c).lower(): c for c in obj.columns}
-            field_col = next(
-                (cols[c] for c in cols if any(x in c for x in ("field", "particular", "description", "metric", "item"))),
-                None,
-            )
-            val_col = next(
-                (cols[c] for c in cols if any(x in c for x in ("value", "amount", "figure", "data"))),
-                None,
-            )
+            field_col = next((cols[c] for c in cols if any(x in c for x in ("field", "particular", "description", "metric", "item"))), None)
+            val_col = next((cols[c] for c in cols if any(x in c for x in ("value", "amount", "figure", "data"))), None)
             if field_col and val_col:
                 for _, row in obj.iterrows():
                     f = str(row[field_col]).strip()
@@ -111,14 +114,8 @@ def scan_tables_for_fields(details):
         if frame.empty:
             continue
         cols = {str(c).lower(): c for c in frame.columns}
-        field_col = next(
-            (cols[c] for c in cols if any(x in c for x in ("field", "particular", "description", "metric", "item"))),
-            None,
-        )
-        val_col = next(
-            (cols[c] for c in cols if any(x in c for x in ("value", "amount", "figure", "data"))),
-            None,
-        )
+        field_col = next((cols[c] for c in cols if any(x in c for x in ("field", "particular", "description", "metric", "item"))), None)
+        val_col = next((cols[c] for c in cols if any(x in c for x in ("value", "amount", "figure", "data"))), None)
         if field_col and val_col:
             for _, row in frame.iterrows():
                 f = str(row[field_col]).strip()
@@ -173,7 +170,7 @@ def find_value_by_tokens(obj, tokens, max_depth=5):
 
 
 # ============================================================
-# StockNow-style profile, fundamentals, shareholding, charts
+# Profile, Fundamentals, Shareholding
 # ============================================================
 
 def extract_profile(details):
@@ -201,7 +198,6 @@ def extract_profile(details):
 def extract_key_metrics(details, pe_norm=None, symbol="", history=None):
     norm = field_map(all_fields(details))
     m = {}
-
     m["EPS (TTM)"] = _pick(norm, ["eps ttm", "eps (ttm)"]) or _pick(norm, ["eps"])
     m["NAV"] = _pick(norm, ["nav", "net asset value"])
     m["P/E (TTM)"] = _pick(norm, ["pe ttm", "p/e ttm", "pe", "p/e"])
@@ -262,47 +258,30 @@ def extract_key_metrics(details, pe_norm=None, symbol="", history=None):
 def render_profile(details):
     p = extract_profile(details)
     rows = [
-        ("Sector", p["sector"]),
-        ("Category", p["category"]),
-        ("Paid-up", p["paid_up"]),
-        ("Market Cap", p["market_cap"]),
-        ("Authorized Cap", p["authorized_cap"]),
-        ("Long term loan", p["long_term_loan"]),
-        ("Short term loan", p["short_term_loan"]),
-        ("Reserve & Surp", p["reserve_surplus"]),
-        ("Operational Status", p["operational_status"]),
+        ("Sector", p["sector"]), ("Category", p["category"]), ("Paid-up", p["paid_up"]),
+        ("Market Cap", p["market_cap"]), ("Authorized Cap", p["authorized_cap"]),
+        ("Long term loan", p["long_term_loan"]), ("Short term loan", p["short_term_loan"]),
+        ("Reserve & Surp", p["reserve_surplus"]), ("Operational Status", p["operational_status"]),
         ("Listing Year", p["listing_year"]),
     ]
     rows = [(k, v) for k, v in rows if v not in (None, "", "nan", "None")]
     if rows:
         st.markdown("##### Company Profile")
-        st.dataframe(
-            pd.DataFrame(rows, columns=["Field", "Value"]),
-            use_container_width=True,
-            hide_index=True,
-        )
+        st.dataframe(pd.DataFrame(rows, columns=["Field", "Value"]), use_container_width=True, hide_index=True)
 
     addr = [
-        ("Office Address", p["office_address"]),
-        ("Phone", p["phone"]),
-        ("Email", p["email"]),
-        ("Fax", p["fax"]),
-        ("Website", p["website"]),
+        ("Office Address", p["office_address"]), ("Phone", p["phone"]),
+        ("Email", p["email"]), ("Fax", p["fax"]), ("Website", p["website"]),
     ]
     addr = [(k, v) for k, v in addr if v not in (None, "", "nan", "None")]
     if addr:
         st.markdown("##### Address & Contact")
-        st.dataframe(
-            pd.DataFrame(addr, columns=["Field", "Value"]),
-            use_container_width=True,
-            hide_index=True,
-        )
+        st.dataframe(pd.DataFrame(addr, columns=["Field", "Value"]), use_container_width=True, hide_index=True)
 
 
 def render_fundamentals(details, pe_norm=None, selected_symbol="", history=None):
     st.markdown("##### Fundamentals & Key Metrics")
     metrics = extract_key_metrics(details, pe_norm, selected_symbol, history)
-
     if metrics:
         top_keys = ["EPS (TTM)", "NAV", "P/E (TTM)", "Dividend Yield", "52W High", "52W Low"]
         shown = [(k, metrics[k]) for k in top_keys if k in metrics]
@@ -311,14 +290,10 @@ def render_fundamentals(details, pe_norm=None, selected_symbol="", history=None)
             for col, (k, v) in zip(cols, shown):
                 num = to_num(v)
                 col.metric(k, fmt(num) if not pd.isna(num) else str(v))
-
-        df = pd.DataFrame(
-            [{"Metric": k, "Value": v} for k, v in metrics.items()]
-        )
+        df = pd.DataFrame([{"Metric": k, "Value": v} for k, v in metrics.items()])
         st.dataframe(df, use_container_width=True, hide_index=True)
     else:
-        st.caption("No standard fundamental metrics found in provider response.")
-
+        st.caption("No standard fundamental metrics found.")
     render_profile(details)
 
 
@@ -343,11 +318,8 @@ def render_shareholding(details):
     st.caption(f"Latest: {latest_dt} vs Previous: {prev_dt}")
 
     cat_order = [
-        ("director", "Director"),
-        ("govt", "Govt"),
-        ("institute", "Institute"),
-        ("foreign", "Foreign"),
-        ("public", "Public"),
+        ("director", "Director"), ("govt", "Govt"),
+        ("institute", "Institute"), ("foreign", "Foreign"), ("public", "Public"),
     ]
     cols = st.columns(5)
     for col, (key, label) in zip(cols, cat_order):
@@ -365,14 +337,7 @@ def render_shareholding(details):
     rows = []
     for key, label in cat_order:
         ch_val = res["changes"].get(key)
-        if ch_val is None:
-            pos_label = "—"
-        elif ch_val > 0:
-            pos_label = "Positive"
-        elif ch_val < 0:
-            pos_label = "Negative"
-        else:
-            pos_label = "Unchanged"
+        pos_label = "—" if ch_val is None else ("Positive" if ch_val > 0 else ("Negative" if ch_val < 0 else "Unchanged"))
         rows.append({
             "Category": label,
             "Latest %": res["latest_values"].get(key),
@@ -380,99 +345,99 @@ def render_shareholding(details):
             "Signal": pos_label,
         })
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-    st.caption(
-        "Positive changes in Director, Govt, Institute and Foreign holdings are treated as positive research signals; "
-        "this is not a buy/sell instruction."
-    )
 
+
+# ============================================================
+# StockNow-style Multi-Panel Chart (Attachment 03 style)
+# ============================================================
 
 def render_candlestick(selected_symbol, selected_history):
-    df = selected_history.copy()
-    required = ["date", "open", "high", "low", "close"]
-    has_ohlc = all(c in df.columns for c in required)
-    if has_ohlc:
-        df = df.dropna(subset=required).copy()
+    df = selected_history.copy().sort_values("date").reset_index(drop=True)
+    if df.empty or "close" not in df.columns:
+        return
 
-    if has_ohlc and not df.empty:
-        fig = go.Figure()
+    close = pd.to_numeric(df["close"], errors="coerce")
+    df["EMA20"] = close.ewm(span=20, adjust=False).mean()
+    df["EMA50"] = close.ewm(span=50, adjust=False).mean()
+    df["EMA200"] = close.ewm(span=200, adjust=False, min_periods=20).mean()
+    mid = close.rolling(20, min_periods=10).mean()
+    sd = close.rolling(20, min_periods=10).std()
+    df["Upper_Band"] = mid + 2 * sd
+    df["Lower_Band"] = mid - 2 * sd
+
+    if "RSI14" not in df.columns:
+        delta = close.diff()
+        gain = delta.clip(lower=0).rolling(14).mean()
+        loss = -delta.clip(upper=0).rolling(14).mean()
+        rs = gain / loss.replace(0, np.nan)
+        df["RSI14"] = 100 - (100 / (1 + rs))
+
+    if "MACD" not in df.columns:
+        ema12 = close.ewm(span=12, adjust=False).mean()
+        ema26 = close.ewm(span=26, adjust=False).mean()
+        df["MACD"] = ema12 - ema26
+        df["MACD_Signal"] = df["MACD"].ewm(span=9, adjust=False).mean()
+
+    if "volume" not in df.columns:
+        df["volume"] = np.nan
+
+    from plotly.subplots import make_subplots
+
+    fig = make_subplots(
+        rows=4, cols=1, shared_xaxes=True,
+        vertical_spacing=0.04,
+        row_heights=[0.52, 0.16, 0.16, 0.16],
+        subplot_titles=(f"{selected_symbol} · Price & Indicators", "Volume", "RSI (14)", "MACD"),
+    )
+
+    # Row 1: Price / Candlestick or Close + EMAs + Bollinger
+    has_ohlc = all(c in df.columns for c in ["open", "high", "low"])
+    if has_ohlc and df["open"].notna().any():
         fig.add_trace(
             go.Candlestick(
-                x=df["date"],
-                open=df["open"],
-                high=df["high"],
-                low=df["low"],
-                close=df["close"],
-                name=f"{selected_symbol} OHLC",
-                increasing_line_color="#16c784",
-                decreasing_line_color="#ea3943",
-            )
+                x=df["date"], open=df["open"], high=df["high"], low=df["low"], close=df["close"],
+                name="OHLC",
+                increasing_line_color="#16c784", decreasing_line_color="#ea3943",
+            ),
+            row=1, col=1,
         )
-        for ma_col, color in [("SMA20", "#60a5fa"), ("SMA50", "#f59e0b")]:
-            if ma_col in df.columns and df[ma_col].notna().any():
-                fig.add_trace(
-                    go.Scatter(
-                        x=df["date"],
-                        y=df[ma_col],
-                        name=ma_col,
-                        line=dict(width=1.4, color=color),
-                    )
-                )
-        if "volume" in df.columns and df["volume"].notna().any():
-            fig.add_trace(
-                go.Bar(
-                    x=df["date"],
-                    y=df["volume"],
-                    name="Volume",
-                    yaxis="y2",
-                    marker_color="rgba(96,165,250,0.35)",
-                )
-            )
-        fig.update_layout(
-            title=f"{selected_symbol} · Candlestick & Volume",
-            xaxis_title="Date",
-            yaxis_title="Price (BDT)",
-            yaxis2=dict(title="Volume", overlaying="y", side="right", showgrid=False),
-            xaxis_rangeslider_visible=False,
-            paper_bgcolor="#000000",
-            plot_bgcolor="#000000",
-            font=dict(color="#e5e7eb"),
-            height=430,
-            margin=dict(l=12, r=12, t=55, b=12),
-        )
-        st.plotly_chart(fig, use_container_width=True)
     else:
-        st.info("Open/High/Low columns were not returned; showing Close & Volume fallback.")
-        if "date" in df.columns and "close" in df.columns:
-            fallback = go.Figure()
-            fallback.add_trace(
-                go.Scatter(
-                    x=df["date"],
-                    y=df["close"],
-                    name="Close",
-                    line=dict(color="#16c784", width=2.2),
-                )
-            )
-            if "volume" in df.columns and df["volume"].notna().any():
-                fallback.add_trace(
-                    go.Bar(
-                        x=df["date"],
-                        y=df["volume"],
-                        name="Volume",
-                        yaxis="y2",
-                        opacity=0.35,
-                    )
-                )
-            fallback.update_layout(
-                title=f"{selected_symbol} · Close & Volume",
-                xaxis_title="Date",
-                yaxis_title="Price (BDT)",
-                yaxis2=dict(title="Volume", overlaying="y", side="right", showgrid=False),
-                paper_bgcolor="#000000",
-                plot_bgcolor="#000000",
-                font=dict(color="#e5e7eb"),
-                height=420,
-            )
-            st.plotly_chart(fallback, use_container_width=True)
+        fig.add_trace(
+            go.Scatter(x=df["date"], y=df["close"], name="close", line=dict(color="#16c784", width=1.8)),
+            row=1, col=1,
+        )
+
+    fig.add_trace(go.Scatter(x=df["date"], y=df["EMA20"], name="EMA 20", line=dict(color="#60a5fa", width=1.2)), row=1, col=1)
+    fig.add_trace(go.Scatter(x=df["date"], y=df["EMA50"], name="EMA 50", line=dict(color="#ef4444", width=1.2)), row=1, col=1)
+    fig.add_trace(go.Scatter(x=df["date"], y=df["EMA200"], name="EMA 200", line=dict(color="#f87171", width=1.2)), row=1, col=1)
+    fig.add_trace(go.Scatter(x=df["date"], y=df["Upper_Band"], name="Upper band", line=dict(color="#34d399", width=1)), row=1, col=1)
+    fig.add_trace(go.Scatter(x=df["date"], y=df["Lower_Band"], name="Lower band", line=dict(color="#86efac", width=1)), row=1, col=1)
+
+    # Row 2: Volume
+    colors_vol = np.where(df["close"].diff() >= 0, "#f59e0b", "#b45309")
+    fig.add_trace(go.Bar(x=df["date"], y=df["volume"], name="Volume", marker_color=colors_vol), row=2, col=1)
+
+    # Row 3: RSI
+    fig.add_trace(go.Scatter(x=df["date"], y=df["RSI14"], name="RSI", line=dict(color="#f59e0b", width=1.4)), row=3, col=1)
+    fig.add_hline(y=70, line_dash="dash", line_color="#ef4444", row=3, col=1)
+    fig.add_hline(y=30, line_dash="dash", line_color="#16c784", row=3, col=1)
+
+    # Row 4: MACD
+    fig.add_trace(go.Scatter(x=df["date"], y=df["MACD"], name="MACD", line=dict(color="#8b5cf6", width=1.4)), row=4, col=1)
+    fig.add_trace(go.Scatter(x=df["date"], y=df["MACD_Signal"], name="Signal", line=dict(color="#9ca3af", width=1.2)), row=4, col=1)
+
+    fig.update_layout(
+        height=780,
+        paper_bgcolor="#000000",
+        plot_bgcolor="#000000",
+        font=dict(color="#e5e7eb", size=11),
+        legend=dict(orientation="h", y=-0.06, x=0),
+        margin=dict(l=30, r=20, t=45, b=30),
+        xaxis_rangeslider_visible=False,
+    )
+    fig.update_xaxes(gridcolor="#1f1f1f")
+    fig.update_yaxes(gridcolor="#1f1f1f")
+    st.plotly_chart(fig, use_container_width=True)
 
 
 def render_price_table(history, last_n=90):
@@ -487,33 +452,19 @@ def render_price_table(history, last_n=90):
 
     st.markdown(f"##### Price Table (Last {last_n} working days)")
     if "close" in df.columns:
-        avg_p = df["close"].tail(last_n).mean()
-        max_p = df["close"].tail(last_n).max()
-        min_p = df["close"].tail(last_n).min()
         c1, c2, c3 = st.columns(3)
-        c1.metric("Avg Price", fmt(avg_p))
-        c2.metric("Max Price", fmt(max_p))
-        c3.metric("Min Price", fmt(min_p))
+        c1.metric("Avg Price", fmt(df["close"].tail(last_n).mean()))
+        c2.metric("Max Price", fmt(df["close"].tail(last_n).max()))
+        c3.metric("Min Price", fmt(df["close"].tail(last_n).min()))
 
-    show_cols = []
     rename = {
-        "date": "Date",
-        "close": "Closing",
-        "volume": "Volume",
-        "change": "Change",
-        "change_pct": "Ch(%)",
-        "value": "Value",
-        "trade": "Trade",
-        "open": "Open",
-        "high": "High",
-        "low": "Low",
+        "date": "Date", "close": "Closing", "volume": "Volume",
+        "change": "Change", "change_pct": "Ch(%)", "value": "Value",
+        "trade": "Trade", "open": "Open", "high": "High", "low": "Low",
     }
-    for c in ["date", "close", "volume", "change", "change_pct", "value", "trade", "open", "high", "low"]:
-        if c in tail.columns:
-            show_cols.append(c)
+    show_cols = [c for c in ["date", "close", "volume", "change", "change_pct", "value", "trade", "open", "high", "low"] if c in tail.columns]
     if show_cols:
-        view = tail[show_cols].rename(columns=rename)
-        st.dataframe(view, use_container_width=True, hide_index=True)
+        st.dataframe(tail[show_cols].rename(columns=rename), use_container_width=True, hide_index=True)
 
 
 def render_seasonality(history):
@@ -526,7 +477,6 @@ def render_seasonality(history):
         return
     df["year"] = df["date"].dt.year
     df["month"] = df["date"].dt.month
-
     years = sorted(df["year"].unique())[-4:]
     df = df[df["year"].isin(years)]
     records = []
@@ -538,8 +488,7 @@ def render_seasonality(history):
         monthly = grp.groupby("month")["close"].last()
         for m in range(1, 13):
             if m in monthly.index:
-                val = (monthly.loc[m] / start_close - 1) * 100
-                records.append({"Year": str(y), "Month": m, "Return %": val})
+                records.append({"Year": str(y), "Month": m, "Return %": (monthly.loc[m] / start_close - 1) * 100})
     if not records:
         return
     sdf = pd.DataFrame(records)
@@ -548,18 +497,16 @@ def render_seasonality(history):
         sub = sdf[sdf["Year"] == y].sort_values("Month")
         fig.add_trace(go.Scatter(x=sub["Month"], y=sub["Return %"], mode="lines+markers", name=y))
     fig.update_layout(
-        title="Price Seasonality (monthly return % by year)",
-        xaxis=dict(
-            tickmode="array",
-            tickvals=list(range(1, 13)),
-            ticktext=["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-        ),
+        title="Price Seasonality",
+        xaxis=dict(tickmode="array", tickvals=list(range(1, 13)), ticktext=["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]),
         yaxis_title="Return %",
         height=340,
         paper_bgcolor="#000000",
         plot_bgcolor="#000000",
         font=dict(color="#e5e7eb"),
     )
+    fig.update_xaxes(gridcolor="#1f1f1f")
+    fig.update_yaxes(gridcolor="#1f1f1f")
     st.plotly_chart(fig, use_container_width=True)
 
 
@@ -577,7 +524,6 @@ def render_news_cards(news_df, symbol=""):
 
     pos_words = ["profit", "growth", "dividend", "bonus", "increase", "rise", "up", "record", "approved", "elected"]
     neg_words = ["loss", "fall", "decline", "down", "penalty", "cut", "decrease", "drop", "negative"]
-
     for _, row in df.head(15).iterrows():
         title = str(row[title_col])
         dt = str(row[date_col]) if date_col and pd.notna(row[date_col]) else ""
@@ -585,31 +531,36 @@ def render_news_cards(news_df, symbol=""):
         pos = sum(1 for w in pos_words if w in low)
         neg = sum(1 for w in neg_words if w in low)
         if pos > neg:
-            sentiment = "Positive"
-            color = "#16c784"
+            sentiment, color = "Positive", "#16c784"
         elif neg > pos:
-            sentiment = "Negative"
-            color = "#ea3943"
+            sentiment, color = "Negative", "#ea3943"
         else:
-            sentiment = "Neutral"
-            color = "#9ca3af"
+            sentiment, color = "Neutral", "#9ca3af"
         with st.container(border=True):
             st.markdown(f"**{title}**")
             st.caption(f"{symbol} · {dt} · Possible sentiment: <span style='color:{color}'>{sentiment}</span>", unsafe_allow_html=True)
 
 
 # ============================================================
-# StockNow-style Market Overview widgets
+# StockNow-style Market Overview widgets (FIXED)
 # ============================================================
 
 def render_market_summary_strip(prices_df, market_info=None):
-    """Top strip like StockNow: Trade, Volume, Value, Advanced/Declined/Unchanged + DSEX/DSES/DS30."""
     df = prices_df.copy()
+    if df.empty:
+        return
+
     trade_sum = to_num(df["trade"]).sum() if "trade" in df.columns else np.nan
     value_sum = to_num(df["value"]).sum() if "value" in df.columns else np.nan
     vol_sum = to_num(df["volume"]).sum() if "volume" in df.columns else np.nan
 
-    chg = to_num(df["change"]) if "change" in df.columns else pd.Series(dtype=float)
+    if "change" in df.columns:
+        chg = to_num(df["change"])
+    elif "ltp" in df.columns and "ycp" in df.columns:
+        chg = to_num(df["ltp"]) - to_num(df["ycp"])
+    else:
+        chg = pd.Series(dtype=float)
+
     adv = int((chg > 0).sum())
     dec = int((chg < 0).sum())
     unc = int((chg == 0).sum())
@@ -618,45 +569,28 @@ def render_market_summary_strip(prices_df, market_info=None):
     dec_pct = dec / total * 100
     unc_pct = unc / total * 100
 
-    st.markdown("""
+    st.markdown(f"""
     <div style="display:flex;gap:12px;margin-bottom:10px;">
       <div style="flex:1;background:#0a0a0a;border:1px solid #222;border-radius:10px;padding:12px;text-align:center;">
         <div style="color:#60a5fa;font-size:12px;letter-spacing:0.06em;">TRADE</div>
-        <div style="color:#fff;font-size:22px;font-weight:700;">{trade:,}</div>
+        <div style="color:#fff;font-size:22px;font-weight:700;">{int(trade_sum) if not pd.isna(trade_sum) else 0:,}</div>
       </div>
       <div style="flex:1;background:#0a0a0a;border:1px solid #222;border-radius:10px;padding:12px;text-align:center;">
         <div style="color:#f59e0b;font-size:12px;letter-spacing:0.06em;">VOLUME</div>
-        <div style="color:#fff;font-size:22px;font-weight:700;">{vol_cr:.2f} Cr</div>
+        <div style="color:#fff;font-size:22px;font-weight:700;">{(float(vol_sum)/1e7 if not pd.isna(vol_sum) else 0.0):.2f} Cr</div>
       </div>
       <div style="flex:1;background:#0a0a0a;border:1px solid #222;border-radius:10px;padding:12px;text-align:center;">
         <div style="color:#16c784;font-size:12px;letter-spacing:0.06em;">VALUE</div>
-        <div style="color:#fff;font-size:22px;font-weight:700;">{val_cr:.2f} Cr</div>
+        <div style="color:#fff;font-size:22px;font-weight:700;">{(float(value_sum)/1e7 if not pd.isna(value_sum) else 0.0):.2f} Cr</div>
       </div>
     </div>
-    """.format(
-        trade=int(trade_sum) if not pd.isna(trade_sum) else 0,
-        vol_cr=float(vol_sum) / 1e7 if not pd.isna(vol_sum) else 0.0,
-        val_cr=float(value_sum) / 1e7 if not pd.isna(value_sum) else 0.0,
-    ), unsafe_allow_html=True)
+    """, unsafe_allow_html=True)
 
     c1, c2, c3 = st.columns(3)
-    c1.markdown(
-        f"<div style='background:#062c1b;border:1px solid #14532d;border-radius:10px;padding:10px;text-align:center;color:#86efac;'>"
-        f"<div style='font-size:12px;'>ADVANCED</div><div style='font-size:20px;font-weight:700;'>{adv} ({adv_pct:.0f}%)</div></div>",
-        unsafe_allow_html=True,
-    )
-    c2.markdown(
-        f"<div style='background:#3b0d0d;border:1px solid #7f1d1d;border-radius:10px;padding:10px;text-align:center;color:#fca5a5;'>"
-        f"<div style='font-size:12px;'>DECLINED</div><div style='font-size:20px;font-weight:700;'>{dec} ({dec_pct:.0f}%)</div></div>",
-        unsafe_allow_html=True,
-    )
-    c3.markdown(
-        f"<div style='background:#1e1b4b;border:1px solid #3730a3;border-radius:10px;padding:10px;text-align:center;color:#c7d2fe;'>"
-        f"<div style='font-size:12px;'>UNCHANGED</div><div style='font-size:20px;font-weight:700;'>{unc} ({unc_pct:.0f}%)</div></div>",
-        unsafe_allow_html=True,
-    )
+    c1.markdown(f"<div style='background:#062c1b;border:1px solid #14532d;border-radius:10px;padding:10px;text-align:center;color:#86efac;'><div style='font-size:12px;'>ADVANCED</div><div style='font-size:20px;font-weight:700;'>{adv} ({adv_pct:.0f}%)</div></div>", unsafe_allow_html=True)
+    c2.markdown(f"<div style='background:#3b0d0d;border:1px solid #7f1d1d;border-radius:10px;padding:10px;text-align:center;color:#fca5a5;'><div style='font-size:12px;'>DECLINED</div><div style='font-size:20px;font-weight:700;'>{dec} ({dec_pct:.0f}%)</div></div>", unsafe_allow_html=True)
+    c3.markdown(f"<div style='background:#1e1b4b;border:1px solid #3730a3;border-radius:10px;padding:10px;text-align:center;color:#c7d2fe;'><div style='font-size:12px;'>UNCHANGED</div><div style='font-size:20px;font-weight:700;'>{unc} ({unc_pct:.0f}%)</div></div>", unsafe_allow_html=True)
 
-    # Index row if market_info has columns
     mdf = market_info.copy() if isinstance(market_info, pd.DataFrame) and not market_info.empty else pd.DataFrame()
     if not mdf.empty:
         mdf.columns = [str(c).strip().lower().replace(" ", "_") for c in mdf.columns]
@@ -665,8 +599,7 @@ def render_market_summary_strip(prices_df, market_info=None):
         for label, token in [("DSEX", "dsex"), ("DSES", "dses"), ("DS30", "ds30")]:
             col = next((c for c in mdf.columns if token in c), None)
             if col:
-                val = to_num(last_row[col])
-                idx_items.append((label, val))
+                idx_items.append((label, to_num(last_row[col])))
         if idx_items:
             idx_cols = st.columns(len(idx_items))
             for col, (label, val) in zip(idx_cols, idx_items):
@@ -674,34 +607,18 @@ def render_market_summary_strip(prices_df, market_info=None):
 
 
 def render_sector_heatmap(prices_df, sector_map=None):
-    """
-    StockNow-style treemap heatmap: grouped by sector, sized by traded value,
-    colored by % change. Uses sector_map {symbol: sector} if available.
-    """
     df = prices_df.copy()
-    if df.empty:
+    if df.empty or "change" not in df.columns or "symbol" not in df.columns:
         return
-    if "change" not in df.columns or "symbol" not in df.columns:
-        return
-
     df["change_num"] = to_num(df["change"])
     df["ltp_num"] = to_num(df["ltp"])
     df["ycp_num"] = to_num(df["ycp"]) if "ycp" in df.columns else np.nan
-    df["value_num"] = to_num(df["value"]) if "value" in df.columns else np.nan
-
-    # Change %: prefer explicit change / ycp
-    if "ycp_num" in df.columns:
-        df["change_pct"] = np.where(
-            df["ycp_num"].notna() & (df["ycp_num"] > 0),
-            df["change_num"] / df["ycp_num"] * 100,
-            np.nan,
-        )
-    else:
-        df["change_pct"] = np.nan
-
-    # If change is already a percent or missing, fallback
-    df["change_pct"] = df["change_pct"].fillna(df["change_num"])
-    df["value_num"] = df["value_num"].fillna(0)
+    df["value_num"] = to_num(df["value"]).fillna(0) if "value" in df.columns else 0.0
+    df["change_pct"] = np.where(
+        df["ycp_num"].notna() & (df["ycp_num"] > 0),
+        df["change_num"] / df["ycp_num"] * 100,
+        df["change_num"],
+    )
 
     sector_map = sector_map or {}
     df["Sector"] = df["symbol"].map(lambda s: sector_map.get(str(s).upper(), "Others"))
@@ -710,18 +627,9 @@ def render_sector_heatmap(prices_df, sector_map=None):
         return
 
     df["Label"] = df["symbol"].astype(str) + "<br>" + df["change_pct"].map(lambda x: f"{x:+.2f}%" if pd.notna(x) else "")
-    df["AbsChange"] = df["change_pct"].abs()
-
     fig = px.treemap(
-        df,
-        path=["Sector", "Label"],
-        values="value_num",
-        color="change_pct",
-        color_continuous_scale=[
-            (0.0, "#ea3943"),
-            (0.5, "#374151"),
-            (1.0, "#16c784"),
-        ],
+        df, path=["Sector", "Label"], values="value_num", color="change_pct",
+        color_continuous_scale=[(0.0, "#ea3943"), (0.5, "#374151"), (1.0, "#16c784")],
         color_continuous_midpoint=0.0,
         hover_data={"symbol": True, "ltp_num": True, "change_pct": True, "value_num": True},
     )
@@ -733,103 +641,45 @@ def render_sector_heatmap(prices_df, sector_map=None):
         font=dict(color="#f3f4f6", size=11),
         title="Market Heatmap (Sector → Symbol, sized by value, red/green by % change)",
     )
-    fig.update_traces(
-        textfont=dict(size=11, color="#ffffff"),
-        marker=dict(line=dict(width=1, color="#000000")),
-    )
+    fig.update_traces(textfont=dict(size=11, color="#ffffff"), marker=dict(line=dict(width=1, color="#000000")))
     st.plotly_chart(fig, use_container_width=True)
 
 
 def render_sector_stacked_bars(prices_df, sector_map=None, category_map=None):
-    """
-    StockNow-style:
-      1) Top Sectors By Gainer (Up / Down / Equal)
-      2) Top Sectors By Value/Category (A / B / N / Z)
-    """
     df = prices_df.copy()
     if df.empty or "symbol" not in df.columns:
         return
     df["symbol"] = df["symbol"].astype(str).str.upper()
     sector_map = sector_map or {}
     category_map = category_map or {}
-
     df["Sector"] = df["symbol"].map(lambda s: sector_map.get(s, "Others"))
     df["Category"] = df["symbol"].map(lambda s: category_map.get(s, "N"))
 
-    df["change_num"] = to_num(df["change"]) if "change" in df.columns else 0.0
-    df["value_num"] = to_num(df["value"]) if "value" in df.columns else 0.0
+    df["change_num"] = to_num(df["change"]).fillna(0) if "change" in df.columns else 0.0
     df["ycp_num"] = to_num(df["ycp"]) if "ycp" in df.columns else np.nan
+    df["change_pct"] = np.where(df["ycp_num"].notna() & (df["ycp_num"] > 0), df["change_num"] / df["ycp_num"] * 100, df["change_num"])
+    df["Dir"] = np.select([df["change_pct"] > 0, df["change_pct"] < 0], ["Up", "Down"], default="Eql")
 
-    df["change_pct"] = np.where(
-        df["ycp_num"].notna() & (df["ycp_num"] > 0),
-        df["change_num"] / df["ycp_num"] * 100,
-        df["change_num"],
-    )
-
-    df["Dir"] = np.select(
-        [df["change_pct"] > 0, df["change_pct"] < 0],
-        ["Up", "Down"],
-        default="Eql",
-    )
-
-    # ---- Chart 1: Top Sectors by Gainer ----
-    g = (
-        df.groupby(["Sector", "Dir"])
-        .size()
-        .reset_index(name="Count")
-    )
+    g = df.groupby(["Sector", "Dir"]).size().reset_index(name="Count")
     sector_totals = g.groupby("Sector")["Count"].sum().sort_values(ascending=False).head(18).index
     g = g[g["Sector"].isin(sector_totals)]
 
     fig1 = px.bar(
-        g,
-        x="Sector",
-        y="Count",
-        color="Dir",
-        barmode="stack",
+        g, x="Sector", y="Count", color="Dir", barmode="stack",
         color_discrete_map={"Up": "#16c784", "Down": "#ea3943", "Eql": "#6366f1"},
-        title="Top Sectors By Gainer",
-        height=360,
+        title="Top Sectors By Gainer", height=360,
     )
-    fig1.update_layout(
-        paper_bgcolor="#000000",
-        plot_bgcolor="#000000",
-        font=dict(color="#e5e7eb"),
-        margin=dict(l=10, r=10, t=45, b=80),
-        legend=dict(orientation="h", y=1.08, x=0),
-    )
+    fig1.update_layout(paper_bgcolor="#000000", plot_bgcolor="#000000", font=dict(color="#e5e7eb"), margin=dict(l=10, r=10, t=45, b=80), legend=dict(orientation="h", y=1.08, x=0))
     fig1.update_xaxes(tickangle=-65)
 
-    # ---- Chart 2: Top Sectors by Value / Category ----
-    c = (
-        df.groupby(["Sector", "Category"])
-        .size()
-        .reset_index(name="Count")
-    )
+    c = df.groupby(["Sector", "Category"]).size().reset_index(name="Count")
     c = c[c["Sector"].isin(sector_totals)]
-
     fig2 = px.bar(
-        c,
-        x="Sector",
-        y="Count",
-        color="Category",
-        barmode="stack",
-        color_discrete_map={
-            "A": "#16c784",
-            "B": "#6366f1",
-            "N": "#3b82f6",
-            "Z": "#ea3943",
-        },
-        title="Top Sectors By Value/Category",
-        height=360,
+        c, x="Sector", y="Count", color="Category", barmode="stack",
+        color_discrete_map={"A": "#16c784", "B": "#6366f1", "N": "#3b82f6", "Z": "#ea3943"},
+        title="Top Sectors By Value/Category", height=360,
     )
-    fig2.update_layout(
-        paper_bgcolor="#000000",
-        plot_bgcolor="#000000",
-        font=dict(color="#e5e7eb"),
-        margin=dict(l=10, r=10, t=45, b=80),
-        legend=dict(orientation="h", y=1.08, x=0),
-    )
+    fig2.update_layout(paper_bgcolor="#000000", plot_bgcolor="#000000", font=dict(color="#e5e7eb"), margin=dict(l=10, r=10, t=45, b=80), legend=dict(orientation="h", y=1.08, x=0))
     fig2.update_xaxes(tickangle=-65)
 
     col1, col2 = st.columns(2)
@@ -840,32 +690,20 @@ def render_sector_stacked_bars(prices_df, sector_map=None, category_map=None):
 
 
 def render_circuit_halt_and_events(prices_df, news_df=None):
-    """
-    3-column StockNow-style row:
-      - Circuit / Halt Shares (Upper & Lower limit derived from % change)
-      - Upcoming Events (from news / announcements)
-      - Block Transactions (large trades derived from current feed)
-    """
     df = prices_df.copy()
     if not df.empty:
         df["symbol"] = df["symbol"].astype(str).str.upper()
         df["ltp_num"] = to_num(df["ltp"])
         df["ycp_num"] = to_num(df["ycp"]) if "ycp" in df.columns else np.nan
         df["change_num"] = to_num(df["change"]) if "change" in df.columns else np.nan
-        df["change_pct"] = np.where(
-            df["ycp_num"].notna() & (df["ycp_num"] > 0),
-            df["change_num"] / df["ycp_num"] * 100,
-            np.nan,
-        )
+        df["change_pct"] = np.where(df["ycp_num"].notna() & (df["ycp_num"] > 0), df["change_num"] / df["ycp_num"] * 100, df["change_num"])
 
     col1, col2, col3 = st.columns(3)
 
-    # 1) Circuit / Halt Shares
     with col1:
         st.markdown("##### Circuit / Halt Shares")
         if not df.empty and "change_pct" in df.columns:
-            cir = df[df["change_pct"].abs() >= 9.0].copy()
-            cir = cir.sort_values("change_pct", ascending=False).head(10)
+            cir = df[df["change_pct"].abs() >= 9.0].sort_values("change_pct", ascending=False).head(10)
             if not cir.empty:
                 rows = []
                 for _, r in cir.iterrows():
@@ -879,15 +717,12 @@ def render_circuit_halt_and_events(prices_df, news_df=None):
                         "LTP": round(ltp, 2) if pd.notna(ltp) else None,
                         "Upper Limit": round(upper, 2) if pd.notna(upper) else None,
                         "Lower Limit": round(lower, 2) if pd.notna(lower) else None,
-                        "Volume": int(r["volume"]) if "volume" in r and pd.notna(to_num(r["volume"])) else 0,
+                        "Volume": int(to_num(r["volume"])) if "volume" in r and pd.notna(to_num(r["volume"])) else 0,
                     })
                 st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
             else:
-                st.caption("No stocks near ±9% circuit range in current feed.")
-        else:
-            st.caption("Circuit data unavailable.")
+                st.caption("No stocks near ±9% circuit range.")
 
-    # 2) Upcoming Events
     with col2:
         st.markdown("##### Upcoming Events")
         if isinstance(news_df, pd.DataFrame) and not news_df.empty:
@@ -896,24 +731,14 @@ def render_circuit_halt_and_events(prices_df, news_df=None):
             tcol = next((c for c in ["title", "headline", "news", "description", "subject"] if c in ndf.columns), None)
             dcol = next((c for c in ["date", "published", "time", "datetime"] if c in ndf.columns), None)
             if tcol:
-                events = ndf[ndf[tcol].astype(str).str.lower().str.contains(
-                    "agm|board meeting|record date|dividend|earning|result|event", na=False
-                )].head(10)
+                events = ndf[ndf[tcol].astype(str).str.lower().str.contains("agm|board meeting|record date|dividend|earning|result|event", na=False)].head(10)
                 if events.empty:
                     events = ndf.head(8)
-                rows = []
-                for _, r in events.iterrows():
-                    rows.append({
-                        "Date": str(r[dcol])[:10] if dcol and pd.notna(r[dcol]) else "—",
-                        "Event / Announcement": str(r[tcol])[:120],
-                    })
+                rows = [{"Date": str(r[dcol])[:10] if dcol and pd.notna(r[dcol]) else "—", "Event / Announcement": str(r[tcol])[:120]} for _, r in events.iterrows()]
                 st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
             else:
                 st.caption("No event headlines found.")
-        else:
-            st.caption("No upcoming events / news returned.")
 
-    # 3) Block / Large Transactions
     with col3:
         st.markdown("##### Block / Large Transactions")
         if not df.empty:
@@ -923,25 +748,18 @@ def render_circuit_halt_and_events(prices_df, news_df=None):
             bdf["vol_num"] = to_num(bdf["volume"]) if "volume" in bdf.columns else 0.0
             bdf = bdf[bdf["value_num"] > 0].sort_values("value_num", ascending=False).head(12)
             if not bdf.empty:
-                rows = []
-                for _, r in bdf.iterrows():
-                    rows.append({
-                        "Code": r["symbol"],
-                        "Price": round(r["ltp_num"], 2) if pd.notna(r["ltp_num"]) else None,
-                        "Volume": int(r["vol_num"]) if pd.notna(r["vol_num"]) else 0,
-                        "Value (Cr)": round(r["value_num"] / 1e7, 2),
-                        "Trades": int(r["trade_num"]) if pd.notna(r["trade_num"]) else 0,
-                    })
+                rows = [{
+                    "Code": r["symbol"],
+                    "Price": round(r["ltp_num"], 2) if pd.notna(r["ltp_num"]) else None,
+                    "Volume": int(r["vol_num"]) if pd.notna(r["vol_num"]) else 0,
+                    "Value (Cr)": round(r["value_num"] / 1e7, 2),
+                    "Trades": int(r["trade_num"]) if pd.notna(r["trade_num"]) else 0,
+                } for _, r in bdf.iterrows()]
                 st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-                st.caption("Derived from top traded-value feed rows (for reference).")
-            else:
-                st.caption("No large transaction rows found.")
-        else:
-            st.caption("No transaction data.")
 
 
 # ============================================================
-# Multi-provider AI calls
+# AI Provider Calls
 # ============================================================
 
 def _extract_error(response):
@@ -975,51 +793,30 @@ def call_provider(provider, api_key, model, prompt, timeout=90):
             "OpenRouter": "https://openrouter.ai/api/v1/chat/completions",
         }
         url = endpoints[provider]
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        }
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         if provider == "OpenRouter":
             headers["HTTP-Referer"] = "https://invest-ai-bd.streamlit.app"
             headers["X-Title"] = "INVEST-AI BD"
         payload = {
             "model": model,
-            "messages": [
-                {"role": "system", "content": system_msg},
-                {"role": "user", "content": prompt},
-            ],
+            "messages": [{"role": "system", "content": system_msg}, {"role": "user", "content": prompt}],
         }
         try:
-            resp = requests.post(
-                url,
-                headers=headers,
-                json={**payload, "temperature": 0.2},
-                timeout=timeout,
-            )
+            resp = requests.post(url, headers=headers, json={**payload, "temperature": 0.2}, timeout=timeout)
         except requests.RequestException as exc:
             raise RuntimeError(f"Network error: {exc}")
-        if resp.status_code == 400 and (
-            "temperature" in resp.text.lower() or "max_tokens" in resp.text.lower()
-        ):
+        if resp.status_code == 400 and ("temperature" in resp.text.lower() or "max_tokens" in resp.text.lower()):
             resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
         if resp.status_code >= 400:
             raise RuntimeError(f"HTTP {resp.status_code}: {_extract_error(resp)}")
-        data = resp.json()
-        return data["choices"][0]["message"]["content"]
+        return resp.json()["choices"][0]["message"]["content"]
 
     if provider == "Claude":
         url = "https://api.anthropic.com/v1/messages"
-        headers = {
-            "x-api-key": api_key,
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-        }
+        headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
         payload = {
-            "model": model,
-            "max_tokens": 1800,
-            "temperature": 0.2,
-            "system": system_msg,
-            "messages": [{"role": "user", "content": prompt}],
+            "model": model, "max_tokens": 1800, "temperature": 0.2,
+            "system": system_msg, "messages": [{"role": "user", "content": prompt}],
         }
         try:
             resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
@@ -1027,8 +824,7 @@ def call_provider(provider, api_key, model, prompt, timeout=90):
             raise RuntimeError(f"Network error: {exc}")
         if resp.status_code >= 400:
             raise RuntimeError(f"HTTP {resp.status_code}: {_extract_error(resp)}")
-        data = resp.json()
-        return "\n".join(x.get("text", "") for x in data.get("content", []))
+        return "\n".join(x.get("text", "") for x in resp.json().get("content", []))
 
     if provider == "Gemini":
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
@@ -1038,40 +834,21 @@ def call_provider(provider, api_key, model, prompt, timeout=90):
             "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1800},
         }
         try:
-            resp = requests.post(
-                url,
-                headers={"Content-Type": "application/json"},
-                json=payload,
-                timeout=timeout,
-            )
+            resp = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=timeout)
         except requests.RequestException as exc:
             raise RuntimeError(f"Network error: {exc}")
         if resp.status_code >= 400:
             raise RuntimeError(f"HTTP {resp.status_code}: {_extract_error(resp)}")
         data = resp.json()
-        return "\n".join(
-            p.get("text", "")
-            for p in data["candidates"][0]["content"]["parts"]
-            if "text" in p
-        )
+        return "\n".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"] if "text" in p)
 
     raise ValueError(f"Unsupported provider: {provider}")
 
 
 def test_provider(provider, api_key, model):
-    actual = provider
-    if str(provider).startswith("Groq"):
-        actual = "Groq"
-    elif str(provider).startswith("OpenRouter"):
-        actual = "OpenRouter"
+    actual = "Groq" if str(provider).startswith("Groq") else ("OpenRouter" if str(provider).startswith("OpenRouter") else provider)
     try:
-        ans = call_provider(
-            actual,
-            api_key,
-            model,
-            "Reply with only the single word: OK",
-            timeout=45,
-        )
+        ans = call_provider(actual, api_key, model, "Reply with only the single word: OK", timeout=45)
         return True, f"OK (reply: {str(ans).strip()[:60]})"
     except Exception as exc:
         return False, str(exc)
