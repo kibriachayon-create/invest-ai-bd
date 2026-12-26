@@ -1311,7 +1311,43 @@ def _provider_request(provider, api_key, model, prompt):
         return stock_helpers.call_provider("Groq", api_key, model, prompt, timeout=90)
     return stock_helpers.call_provider(provider, api_key, model, prompt, timeout=90)
 
+def _parse_model_picks(text, known_symbols):
+    """Extract up to 5 stock symbols chosen by a model, in order of first mention."""
+    if not text:
+        return []
+    upper = str(text).upper()
+    found = []
+    for sym in known_symbols:
+        sym_u = str(sym).upper().strip()
+        if not sym_u:
+            continue
+        pattern = r"(?<![A-Z0-9])" + re.escape(sym_u) + r"(?![A-Z0-9])"
+        m = re.search(pattern, upper)
+        if m:
+            found.append((m.start(), sym_u))
+    found.sort(key=lambda x: x[0])
+    seen = set()
+    ordered = []
+    for _pos, sym in found:
+        if sym not in seen:
+            seen.add(sym)
+            ordered.append(sym)
+    return ordered[:5]
 
+
+def _extract_remark(text, symbol, max_len=250):
+    """Pull the sentence/line mentioning the symbol as the model's rationale."""
+    if not text or not symbol:
+        return ""
+    lines = [ln.strip() for ln in str(text).splitlines() if ln.strip()]
+    sym_u = str(symbol).upper()
+    for i, ln in enumerate(lines):
+        if sym_u in ln.upper():
+            chunk = ln
+            if len(chunk) < 40 and i + 1 < len(lines):
+                chunk = chunk + " " + lines[i + 1]
+            return re.sub(r"\s+", " ", chunk)[:max_len]
+    return ""
 def render_five_model_comparison():
     st.divider()
     st.subheader("08 · Five-model AI stock research comparison")
@@ -1370,16 +1406,86 @@ def render_five_model_comparison():
                 continue
             with st.expander(f"{name} · {result['status']}", expanded=(result["status"] not in ["Not configured"])):
                 st.markdown(result["text"])
-        combined_text = "\n".join(v.get("text", "") for v in outputs.values() if v.get("status") not in ["Not configured", "Request failed"])
+                combined_text = "\n".join(
+            v.get("text", "")
+            for v in outputs.values()
+            if v.get("status") not in ["Not configured", "Request failed"]
+        )
         mentions = []
         if combined_text:
             for sym in ranking["Symbol"].astype(str).str.upper().unique():
-                count = len(re.findall(r"(?<![A-Z0-9])" + re.escape(sym) + r"(?![A-Z0-9])", combined_text.upper()))
+                count = len(
+                    re.findall(
+                        r"(?<![A-Z0-9])" + re.escape(sym) + r"(?![A-Z0-9])",
+                        combined_text.upper(),
+                    )
+                )
                 if count:
                     mentions.append({"Symbol": sym, "Model mentions": count})
         if mentions:
             st.markdown("**Cross-model symbol mentions** (text matching only; not a quality score)")
-            st.dataframe(pd.DataFrame(mentions).sort_values("Model mentions", ascending=False), use_container_width=True, hide_index=True)
+            st.dataframe(
+                pd.DataFrame(mentions).sort_values("Model mentions", ascending=False),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        # ---------- SAVE PICKS TO SUPABASE ----------
+        st.markdown("---")
+        st.markdown("##### 💾 Save model picks to database (Supabase)")
+
+        known_symbols = ranking["Symbol"].astype(str).str.upper().tolist() if not ranking.empty else []
+
+        if st.button("💾 Save all model picks to Supabase", key="save_ai_picks_button", use_container_width=True):
+            completed = {
+                name: res
+                for name, res in outputs.items()
+                if res and str(res.get("status", "")).startswith("Completed")
+            }
+            if not completed:
+                st.warning("No completed model outputs to save.")
+            else:
+                run_id = db.save_ai_run(
+                    models=",".join(completed.keys()),
+                    rows_sent=len(ranking),
+                    note="Saved from multi-model comparison",
+                )
+                pred_rows = []
+                for name, res in completed.items():
+                    picks = _parse_model_picks(res.get("text", ""), known_symbols)
+                    for idx, sym in enumerate(picks, start=1):
+                        pred_rows.append({
+                            "model": name,
+                            "rank": idx,
+                            "symbol": sym,
+                            "remark": _extract_remark(res.get("text", ""), sym),
+                        })
+                if pred_rows:
+                    today_str = now_dhaka().date().isoformat()
+                    n = db.save_ai_predictions(today_str, pred_rows, run_id=run_id)
+                    st.success(f"✅ Saved {n} picks for {today_str} into Supabase.")
+                else:
+                    st.info("Could not detect any stock symbols in model answers to save.")
+
+        # ---------- VIEW PAST SAVED PICKS ----------
+        with st.expander("📜 Past saved predictions (from database)", expanded=False):
+            saved = db.list_ai_predictions()
+            if saved:
+                df_saved = pd.DataFrame(saved)
+                st.dataframe(df_saved, use_container_width=True, hide_index=True)
+                st.download_button(
+                    "⬇️ Download saved predictions CSV",
+                    df_saved.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"ai_predictions_{now_dhaka().date().isoformat()}.csv",
+                    mime="text/csv",
+                )
+            else:
+                st.info("No saved predictions yet. Click the save button above after running the models.")
+
+            runs = db.list_ai_runs()
+            if runs:
+                st.markdown("**AI run history**")
+                st.dataframe(pd.DataFrame(runs), use_container_width=True, hide_index=True)
 
 
 render_five_model_comparison()
