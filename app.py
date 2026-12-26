@@ -563,7 +563,7 @@ with st.sidebar:
     )
     freshness_days = st.slider("Maximum historical-data age (calendar days)", 1, 15, FRESHNESS_DAYS)
     exclude_mutual_funds = st.checkbox("Exclude mutual funds (symbols ending MF)", value=True)
-    run_analysis = st.button("🔄 Refresh market data and run analysis", type="primary", use_container_width=True)
+    run_analysis = st.button("🔄 Refresh market data and run analysis", type="primary", - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
     st.divider()
     st.caption("Data is supplied by BDShare/DSE. Check source timestamps and data quality.")
 
@@ -730,7 +730,7 @@ with st.expander("Live feed diagnostics", expanded=False):
     st.json(feed_diag)
     st.dataframe(
         prices[["symbol", "ltp", "price_source"]].head(50),
-        use_container_width=True,
+        - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True,
         hide_index=True,
     )
 
@@ -748,10 +748,10 @@ if not market_df.empty:
             fig = px.line(chart_df, x=date_col, y=dsex_col, title="DSEX index")
             fig.update_traces(line=dict(width=2.8, color="#55d6d0"), fill="tozeroy", fillcolor="rgba(85,214,208,0.08)")
             fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=12,r=12,t=55,b=12), height=360, font=dict(color="#dce8f4"), title_font=dict(size=16))
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
     else:
         st.caption("Market summary returned, but DSEX/date columns could not be identified.")
-        st.dataframe(market_df.head(10), use_container_width=True, hide_index=True)
+        st.dataframe(market_df.head(10), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
 else:
     st.info("Market summary history is currently unavailable.")
 
@@ -867,7 +867,7 @@ with st.expander("Full diagnostics report", expanded=False):
     st.json(diagnostics)
     diagnostic_df = pd.DataFrame(diagnostic_rows)
     if not diagnostic_df.empty:
-        st.dataframe(diagnostic_df, use_container_width=True, hide_index=True)
+        st.dataframe(diagnostic_df, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
         st.download_button(
             "Download diagnostics CSV",
             diagnostic_df.to_csv(index=False).encode("utf-8-sig"),
@@ -893,7 +893,7 @@ else:
             "score": "Score", "rating": "Rating", "rsi": "RSI",
             "return_5d": "5D Return %", "return_20d": "20D Return %"
         }),
-        use_container_width=True,
+        - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True,
         hide_index=True,
     )
     st.download_button(
@@ -944,20 +944,20 @@ if selected_symbol:
             if col in selected_history:
                 price_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history[col], name=col))
         price_fig.update_layout(title=f"{selected_symbol} · Price & moving averages", xaxis_title="Date", yaxis_title="BDT", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=12,r=12,t=55,b=12), height=390, font=dict(color="#dce8f4"))
-        st.plotly_chart(price_fig, use_container_width=True)
+        st.plotly_chart(price_fig, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
 
         rsi_fig = px.line(selected_history, x="date", y="RSI14", title="RSI (14)")
         rsi_fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=300, font=dict(color="#dce8f4"))
         rsi_fig.add_hline(y=70, line_dash="dash")
         rsi_fig.add_hline(y=30, line_dash="dash")
-        st.plotly_chart(rsi_fig, use_container_width=True)
+        st.plotly_chart(rsi_fig, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
 
         macd_fig = go.Figure()
         macd_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history["MACD"], name="MACD"))
         macd_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history["MACD_Signal"], name="Signal"))
         macd_fig.add_trace(go.Bar(x=selected_history["date"], y=selected_history["MACD_Histogram"], name="Histogram"))
         macd_fig.update_layout(title="MACD", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=300, font=dict(color="#dce8f4"))
-        st.plotly_chart(macd_fig, use_container_width=True)
+        st.plotly_chart(macd_fig, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
 
         st.markdown("**Recent technical indicators**")
         indicator_cols = [
@@ -968,7 +968,7 @@ if selected_symbol:
         indicator_cols = [c for c in indicator_cols if c in selected_history.columns]
         st.dataframe(
             selected_history[indicator_cols].tail(15).sort_values("date", ascending=False),
-            use_container_width=True,
+            - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True,
             hide_index=True,
         )
     else:
@@ -984,11 +984,11 @@ if selected_symbol:
                 match = pe_norm[pe_norm[code_col].astype(str).str.upper().eq(selected_symbol)]
                 if not match.empty:
                     st.write("Latest P/E data")
-                    st.dataframe(match, use_container_width=True, hide_index=True)
+                    st.dataframe(match, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
                 else:
                     st.caption("No P/E row found for this symbol.")
             else:
-                st.dataframe(pe_norm.head(20), use_container_width=True, hide_index=True)
+                st.dataframe(pe_norm.head(20), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
         elif pe_error:
             st.caption(f"P/E data unavailable: {pe_error}")
 
@@ -999,11 +999,11 @@ if selected_symbol:
             scalar_rows = extract_scalar_details(details)
             if scalar_rows:
                 st.write("Company profile & reported fundamentals")
-                st.dataframe(pd.DataFrame(scalar_rows), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(scalar_rows), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
             detail_tables = list(iter_detail_tables(details))
             for section_name, section_df in detail_tables:
                 st.write(section_name)
-                st.dataframe(section_df, use_container_width=True, hide_index=True)
+                st.dataframe(section_df, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
             if not scalar_rows and not detail_tables:
                 st.info("The provider returned company details, but no displayable scalar or tabular fields were recognised.")
 
@@ -1014,7 +1014,7 @@ if selected_symbol:
                 if ownership_tables:
                     for section_name, frame, cols in ownership_tables:
                         st.write(section_name)
-                        st.dataframe(frame, use_container_width=True, hide_index=True)
+                        st.dataframe(frame, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
                         st.caption("Change fields below are displayed exactly as returned by the source; positive director, government, institutional and foreign changes are highlighted for research, not treated as a standalone buy signal.")
                 else:
                     st.info("No explicit ownership-change fields were returned for this company. The app will not infer changes from a single-period shareholding snapshot.")
@@ -1023,7 +1023,7 @@ if selected_symbol:
 st.divider()
 st.subheader("04 · Shareholding movement scanner")
 st.caption("Optional on-demand scan of company details across the eligible DSE universe. Rankings are produced only when BDShare returns explicit ownership-change fields; missing data is never treated as zero.")
-if st.button("Scan DSE universe for reported ownership changes", key="ownership_scan_button", use_container_width=True):
+if st.button("Scan DSE universe for reported ownership changes", key="ownership_scan_button", - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True):
     ownership_rows = []
     ownership_progress = st.progress(0.0)
     ownership_status = st.empty()
@@ -1060,7 +1060,7 @@ if st.button("Scan DSE universe for reported ownership changes", key="ownership_
         ownership_df = ownership_df.sort_values(["Core positive count", "Symbol"], ascending=[False, True])
         ownership_df.insert(0, "Rank", np.arange(1, len(ownership_df) + 1))
         st.success(f"Found explicit ownership-change data in {ownership_df['Symbol'].nunique()} companies / {len(ownership_df)} source sections.")
-        st.dataframe(ownership_df.drop(columns=["Core positive count"]), use_container_width=True, hide_index=True)
+        st.dataframe(ownership_df.drop(columns=["Core positive count"]), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
         st.download_button("Download ownership movement scan CSV", ownership_df.to_csv(index=False).encode("utf-8-sig"), file_name=f"invest_ai_bd_ownership_changes_{now_dhaka().date().isoformat()}.csv", mime="text/csv")
     else:
         st.warning("No explicit ownership-change fields were found in the company-detail responses. Check DSE disclosures or add a verified ownership-history data source before ranking shareholding changes.")
@@ -1074,7 +1074,7 @@ if watch_cols:
     movers = valid_prices.copy()
     if "change" in movers.columns:
         movers = movers.sort_values("change", ascending=False, na_position="last")
-    st.dataframe(movers[watch_cols].head(30), use_container_width=True, hide_index=True)
+    st.dataframe(movers[watch_cols].head(30), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
 
 # --------------------------- News and events ---------------------------
 
@@ -1085,7 +1085,7 @@ with st.expander("DSE news and announcements", expanded=False):
     elif news_df.empty:
         st.info("No news items returned by BDShare.")
     else:
-        st.dataframe(news_df.head(50), use_container_width=True, hide_index=True)
+        st.dataframe(news_df.head(50), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
 
 # --------------------------- Risk framework ---------------------------
 
@@ -1380,7 +1380,7 @@ def render_five_model_comparison():
     if missing:
         st.info("Configure optional provider keys in Streamlit Cloud → App → Settings → Secrets. Missing: " + ", ".join(missing) + ". The dashboard remains fully usable without them.")
     st.caption(f"The five-model comparison is opt-in. It sends {len(ranking):,} ranked DSE rows and the available technical fields to each provider whose API key you configure. API usage may incur charges or be subject to provider limits. No personal data is included.")
-    if st.button("Run five-model comparison", type="primary", disabled=not any(ready.values()), use_container_width=True):
+    if st.button("Run five-model comparison", type="primary", disabled=not any(ready.values()), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True):
         prompt_cols = [c for c in ["Rank", "Symbol", "score", "rating", "rsi", "return_5d", "return_20d", "LTP", "Traded Value", "Volume", "History Age (days)"] if c in ranking.columns]
         # Send a compact, reproducible candidate set. The technical ranking still covers every eligible instrument.
         candidate_payload = ranking[prompt_cols].replace({np.nan: None}).to_dict(orient="records")
@@ -1423,7 +1423,7 @@ def render_five_model_comparison():
                     mentions.append({"Symbol": sym, "Model mentions": count})
         if mentions:
             st.markdown("**Cross-model symbol mentions** (text matching only; not a quality score)")
-            st.dataframe(pd.DataFrame(mentions).sort_values("Model mentions", ascending=False), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(mentions).sort_values("Model mentions", ascending=False), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
 
 
 render_five_model_comparison()
@@ -1444,13 +1444,13 @@ with wl_a:
 with wl_b:
     st.write("")
     st.write("")
-    if st.button("＋ Add to watchlist", use_container_width=True):
+    if st.button("＋ Add to watchlist", - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True):
         if watch_symbol not in st.session_state.user_watchlist:
             st.session_state.user_watchlist.append(watch_symbol)
 if st.session_state.user_watchlist:
     watch_df = prices[prices["symbol"].isin(st.session_state.user_watchlist)].copy()
     cols = [c for c in ["symbol", "ltp", "change", "value", "volume", "price_source"] if c in watch_df.columns]
-    st.dataframe(watch_df[cols], use_container_width=True, hide_index=True)
+    st.dataframe(watch_df[cols], - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
     if st.button("Clear watchlist"):
         st.session_state.user_watchlist = []
 else:
