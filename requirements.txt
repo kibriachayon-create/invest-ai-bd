@@ -8,3 +8,4 @@ requests>=2.31
 groq>=0.11
 pandas
 plotly
+psycopg2-binary
