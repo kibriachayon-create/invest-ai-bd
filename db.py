@@ -25,6 +25,30 @@ IS_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 DB_PATH = os.getenv("INVEST_DB_PATH", "invest_ai.db")
 
 
+def _safe_float(v, default=None):
+    if v is None:
+        return default
+    try:
+        f = float(v)
+        if f != f:  # NaN
+            return default
+        return f
+    except Exception:
+        return default
+
+
+def _safe_int(v, default=0):
+    if v is None:
+        return default
+    try:
+        f = float(v)
+        if f != f:
+            return default
+        return int(f)
+    except Exception:
+        return default
+
+
 class _Cursor:
     def __init__(self, cur, is_pg):
         self._cur = cur
@@ -409,7 +433,7 @@ def save_ai_predictions(pred_date, rows, run_id=None):
             params = (
                 pred_date,
                 r.get("model"),
-                r.get("rank"),
+                _safe_int(r.get("rank"), 0),
                 str(r.get("symbol", "")).upper(),
                 str(r.get("remark", ""))[:400],
                 run_id,
@@ -454,9 +478,6 @@ def list_ai_runs():
 
 
 def save_ownership_scan(scan_date, rows):
-    """Save ownership movement scan results to Supabase/SQLite.
-    Replaces today's scan so reruns are clean.
-    """
     if not rows:
         return 0
     with get_conn() as conn:
@@ -470,19 +491,19 @@ def save_ownership_scan(scan_date, rows):
                 str(r.get("Symbol", "")).upper(),
                 str(r.get("Latest date", "")),
                 str(r.get("Previous date", "")),
-                r.get("Director change"),
-                r.get("Govt change"),
-                r.get("Institute change"),
-                r.get("Foreign change"),
-                r.get("Public change"),
-                r.get("Director latest %"),
-                r.get("Govt latest %"),
-                r.get("Institute latest %"),
-                r.get("Foreign latest %"),
-                r.get("Public latest %"),
+                _safe_float(r.get("Director change")),
+                _safe_float(r.get("Govt change")),
+                _safe_float(r.get("Institute change")),
+                _safe_float(r.get("Foreign change")),
+                _safe_float(r.get("Public change")),
+                _safe_float(r.get("Director latest %")),
+                _safe_float(r.get("Govt latest %")),
+                _safe_float(r.get("Institute latest %")),
+                _safe_float(r.get("Foreign latest %")),
+                _safe_float(r.get("Public latest %")),
                 str(r.get("Positive core categories", "")),
-                int(r.get("Core positive count", 0) or 0),
-                int(r.get("Rank", 0) or 0),
+                _safe_int(r.get("Core positive count"), 0),
+                _safe_int(r.get("Rank"), 0),
             )
             if IS_POSTGRES:
                 conn.execute(
