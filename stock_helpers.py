@@ -8,10 +8,11 @@ import plotly.express as px
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+import ta
 
 
 # ============================================================
-# Basic helpers (FIXED: handles both scalar and Series)
+# Basic helpers
 # ============================================================
 
 def to_num(v):
@@ -348,7 +349,7 @@ def render_shareholding(details):
 
 
 # ============================================================
-# StockNow-style Multi-Panel Chart (Attachment 03 style)
+# Multi-Panel Chart (Aligned with app.py Wilder RSI/ta)
 # ============================================================
 
 def render_candlestick(selected_symbol, selected_history):
@@ -357,26 +358,40 @@ def render_candlestick(selected_symbol, selected_history):
         return
 
     close = pd.to_numeric(df["close"], errors="coerce")
-    df["EMA20"] = close.ewm(span=20, adjust=False).mean()
-    df["EMA50"] = close.ewm(span=50, adjust=False).mean()
+    df["EMA20"] = close.ewm(span=20, adjust=False, min_periods=20).mean()
+    df["EMA50"] = close.ewm(span=50, adjust=False, min_periods=50).mean()
     df["EMA200"] = close.ewm(span=200, adjust=False, min_periods=20).mean()
-    mid = close.rolling(20, min_periods=10).mean()
-    sd = close.rolling(20, min_periods=10).std()
-    df["Upper_Band"] = mid + 2 * sd
-    df["Lower_Band"] = mid - 2 * sd
 
-    if "RSI14" not in df.columns:
-        delta = close.diff()
-        gain = delta.clip(lower=0).rolling(14).mean()
-        loss = -delta.clip(upper=0).rolling(14).mean()
-        rs = gain / loss.replace(0, np.nan)
-        df["RSI14"] = 100 - (100 / (1 + rs))
+    try:
+        bb = ta.volatility.BollingerBands(close, window=20, window_dev=2)
+        df["Upper_Band"] = bb.bollinger_hband()
+        df["Lower_Band"] = bb.bollinger_lband()
+    except Exception:
+        mid = close.rolling(20, min_periods=10).mean()
+        sd = close.rolling(20, min_periods=10).std()
+        df["Upper_Band"] = mid + 2 * sd
+        df["Lower_Band"] = mid - 2 * sd
 
-    if "MACD" not in df.columns:
-        ema12 = close.ewm(span=12, adjust=False).mean()
-        ema26 = close.ewm(span=26, adjust=False).mean()
-        df["MACD"] = ema12 - ema26
-        df["MACD_Signal"] = df["MACD"].ewm(span=9, adjust=False).mean()
+    if "RSI14" not in df.columns or df["RSI14"].isna().all():
+        try:
+            df["RSI14"] = ta.momentum.RSIIndicator(close, window=14).rsi()
+        except Exception:
+            delta = close.diff()
+            gain = delta.clip(lower=0).rolling(14).mean()
+            loss = -delta.clip(upper=0).rolling(14).mean()
+            rs = gain / loss.replace(0, np.nan)
+            df["RSI14"] = 100 - (100 / (1 + rs))
+
+    if "MACD" not in df.columns or df["MACD"].isna().all():
+        try:
+            macd = ta.trend.MACD(close)
+            df["MACD"] = macd.macd()
+            df["MACD_Signal"] = macd.macd_signal()
+        except Exception:
+            ema12 = close.ewm(span=12, adjust=False).mean()
+            ema26 = close.ewm(span=26, adjust=False).mean()
+            df["MACD"] = ema12 - ema26
+            df["MACD_Signal"] = df["MACD"].ewm(span=9, adjust=False).mean()
 
     if "volume" not in df.columns:
         df["volume"] = np.nan
@@ -390,7 +405,6 @@ def render_candlestick(selected_symbol, selected_history):
         subplot_titles=(f"{selected_symbol} · Price & Indicators", "Volume", "RSI (14)", "MACD"),
     )
 
-    # Row 1: Price / Candlestick or Close + EMAs + Bollinger
     has_ohlc = all(c in df.columns for c in ["open", "high", "low"])
     if has_ohlc and df["open"].notna().any():
         fig.add_trace(
@@ -413,16 +427,13 @@ def render_candlestick(selected_symbol, selected_history):
     fig.add_trace(go.Scatter(x=df["date"], y=df["Upper_Band"], name="Upper band", line=dict(color="#34d399", width=1)), row=1, col=1)
     fig.add_trace(go.Scatter(x=df["date"], y=df["Lower_Band"], name="Lower band", line=dict(color="#86efac", width=1)), row=1, col=1)
 
-    # Row 2: Volume
     colors_vol = np.where(df["close"].diff() >= 0, "#f59e0b", "#b45309")
     fig.add_trace(go.Bar(x=df["date"], y=df["volume"], name="Volume", marker_color=colors_vol), row=2, col=1)
 
-    # Row 3: RSI
     fig.add_trace(go.Scatter(x=df["date"], y=df["RSI14"], name="RSI", line=dict(color="#f59e0b", width=1.4)), row=3, col=1)
     fig.add_hline(y=70, line_dash="dash", line_color="#ef4444", row=3, col=1)
     fig.add_hline(y=30, line_dash="dash", line_color="#16c784", row=3, col=1)
 
-    # Row 4: MACD
     fig.add_trace(go.Scatter(x=df["date"], y=df["MACD"], name="MACD", line=dict(color="#8b5cf6", width=1.4)), row=4, col=1)
     fig.add_trace(go.Scatter(x=df["date"], y=df["MACD_Signal"], name="Signal", line=dict(color="#9ca3af", width=1.2)), row=4, col=1)
 
@@ -542,7 +553,7 @@ def render_news_cards(news_df, symbol=""):
 
 
 # ============================================================
-# StockNow-style Market Overview widgets (FIXED)
+# StockNow-style Market Overview widgets
 # ============================================================
 
 def render_market_summary_strip(prices_df, market_info=None):
