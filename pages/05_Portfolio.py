@@ -75,11 +75,12 @@ with c3:
     qty = st.number_input("Quantity", min_value=1, value=1, step=1)
 with c4:
     default_price = float(price_lookup.get(symbol, 0.0)) if symbol else 0.0
-    price = st.number_input(
+        price = st.number_input(
         "Price (BDT)",
         min_value=0.0,
         value=round(default_price, 2),
         step=0.1,
+        key=f"price_{symbol}",
     )
 
 fees = st.number_input("Fees (optional)", min_value=0.0, value=0.0, step=0.1)
