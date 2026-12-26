@@ -13,7 +13,6 @@ import streamlit as st
 import ta
 
 import db
-from ai_context import enrich_prompt
 import stock_helpers
 
 db.init_db()
@@ -27,7 +26,6 @@ def now_dhaka():
 
 APP_VERSION = "5.0.0"
 HISTORY_DAYS = 550
-DEFAULT_RANKING_LIMIT = 50
 FRESHNESS_DAYS = 5
 
 st.set_page_config(
@@ -41,140 +39,46 @@ st.set_page_config(
 st.markdown("""
 <style>
 :root {
-  --bg: #000000;
-  --panel: #0a0a0a;
-  --panel-2: #111111;
-  --line: #1f1f1f;
-  --text: #f3f4f6;
-  --muted: #9ca3af;
-  --green: #16c784;
-  --red: #ea3943;
-  --blue: #60a5fa;
-  --amber: #f59e0b;
-  --purple: #a78bfa;
+  --bg: #000000; --panel: #0a0a0a; --panel-2: #111111;
+  --line: #1f1f1f; --text: #f3f4f6; --muted: #9ca3af;
+  --green: #16c784; --red: #ea3943; --blue: #60a5fa;
 }
-.stApp {
-  background: #000000 !important;
-  color: var(--text);
-}
-[data-testid="stHeader"] {
-  background: #000000 !important;
-  border-bottom: 1px solid #1f1f1f;
-}
-[data-testid="stSidebar"] {
-  background: #050505 !important;
-  border-right: 1px solid #1f1f1f;
-}
-section[data-testid="stSidebar"] * {
-  color: #e5e7eb !important;
-}
-.block-container {
-  max-width: 1600px;
-  padding-top: 1.2rem;
-  padding-bottom: 3rem;
-}
+.stApp { background: #000000 !important; color: var(--text); }
+[data-testid="stHeader"] { background: #000000 !important; border-bottom: 1px solid #1f1f1f; }
+[data-testid="stSidebar"] { background: #050505 !important; border-right: 1px solid #1f1f1f; }
+section[data-testid="stSidebar"] * { color: #e5e7eb !important; }
+.block-container { max-width: 1600px; padding-top: 1.2rem; padding-bottom: 3rem; }
 .ia-hero {
-  border: 1px solid #1f1f1f;
-  border-radius: 14px;
-  padding: 1.15rem 1.4rem;
+  border: 1px solid #1f1f1f; border-radius: 14px; padding: 1.15rem 1.4rem;
   background: linear-gradient(135deg, #0a0a0a 0%, #0f0f0f 60%, #070707 100%);
   margin: 0.2rem 0 1rem 0;
 }
-.ia-kicker {
-  color: #60a5fa;
-  letter-spacing: 0.18em;
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-.ia-title {
-  color: #ffffff;
-  font-size: clamp(1.55rem, 2.8vw, 2.2rem);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-  margin: 0.3rem 0;
-}
-.ia-subtitle {
-  color: #9ca3af;
-  font-size: 0.88rem;
-}
+.ia-kicker { color: #60a5fa; letter-spacing: 0.18em; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; }
+.ia-title { color: #ffffff; font-size: clamp(1.55rem, 2.8vw, 2.2rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin: 0.3rem 0; }
+.ia-subtitle { color: #9ca3af; font-size: 0.88rem; }
 .ia-pill {
-  display: inline-block;
-  border: 1px solid #262626;
-  color: #d1d5db;
-  border-radius: 99px;
-  padding: 0.25rem 0.65rem;
-  font-size: 0.68rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  background: #0d0d0d;
+  display: inline-block; border: 1px solid #262626; color: #d1d5db;
+  border-radius: 99px; padding: 0.25rem 0.65rem; font-size: 0.68rem;
+  letter-spacing: 0.06em; text-transform: uppercase; background: #0d0d0d;
 }
 [data-testid="stMetric"] {
-  background: #0a0a0a !important;
-  border: 1px solid #1f1f1f !important;
-  padding: 0.8rem 0.95rem !important;
-  border-radius: 12px !important;
+  background: #0a0a0a !important; border: 1px solid #1f1f1f !important;
+  padding: 0.8rem 0.95rem !important; border-radius: 12px !important;
 }
-[data-testid="stMetricLabel"] {
-  color: #9ca3af !important;
-  font-size: 0.76rem !important;
-}
-[data-testid="stMetricValue"] {
-  color: #ffffff !important;
-  font-weight: 750 !important;
-}
-[data-testid="stMetricDelta"] {
-  font-size: 0.75rem !important;
-}
-.stTabs [data-baseweb="tab-list"] {
-  gap: 0.35rem;
-  border-bottom: 1px solid #1f1f1f;
-}
-.stTabs [data-baseweb="tab"] {
-  background: #0a0a0a;
-  border-radius: 8px 8px 0 0;
-  padding: 0.5rem 0.9rem;
-  color: #9ca3af;
-}
-.stTabs [aria-selected="true"] {
-  color: #60a5fa !important;
-  border-bottom: 2px solid #60a5fa !important;
-}
-[data-testid="stExpander"] {
-  border: 1px solid #1f1f1f;
-  border-radius: 10px;
-  background: #0a0a0a;
-}
+[data-testid="stMetricLabel"] { color: #9ca3af !important; font-size: 0.76rem !important; }
+[data-testid="stMetricValue"] { color: #ffffff !important; font-weight: 750 !important; }
+.stTabs [data-baseweb="tab-list"] { gap: 0.35rem; border-bottom: 1px solid #1f1f1f; }
+.stTabs [data-baseweb="tab"] { background: #0a0a0a; border-radius: 8px 8px 0 0; padding: 0.5rem 0.9rem; color: #9ca3af; }
+.stTabs [aria-selected="true"] { color: #60a5fa !important; border-bottom: 2px solid #60a5fa !important; }
+[data-testid="stExpander"] { border: 1px solid #1f1f1f; border-radius: 10px; background: #0a0a0a; }
 .stButton > button, .stDownloadButton > button {
-  border-radius: 8px;
-  border: 1px solid #2a2a2a;
-  background: #111111;
-  color: #f3f4f6;
-  font-weight: 600;
+  border-radius: 8px; border: 1px solid #2a2a2a; background: #111111; color: #f3f4f6; font-weight: 600;
 }
-.stButton > button:hover, .stDownloadButton > button:hover {
-  border-color: #3b82f6;
-  color: #ffffff;
-}
-.stButton > button[kind="primary"] {
-  background: #1d4ed8;
-  border-color: #2563eb;
-  color: #ffffff;
-}
-[data-testid="stDataFrame"] {
-  border: 1px solid #1f1f1f;
-  border-radius: 10px;
-  overflow: hidden;
-  background: #0a0a0a;
-}
-hr {
-  border-color: #1f1f1f;
-}
-h1, h2, h3, h4 {
-  letter-spacing: -0.02em;
-  color: #ffffff;
-}
+.stButton > button:hover, .stDownloadButton > button:hover { border-color: #3b82f6; color: #ffffff; }
+.stButton > button[kind="primary"] { background: #1d4ed8; border-color: #2563eb; color: #ffffff; }
+[data-testid="stDataFrame"] { border: 1px solid #1f1f1f; border-radius: 10px; overflow: hidden; background: #0a0a0a; }
+hr { border-color: #1f1f1f; }
+h1, h2, h3, h4 { letter-spacing: -0.02em; color: #ffffff; }
 @media (max-width: 760px) {
   .block-container {padding-left:.75rem;padding-right:.75rem;padding-top:.7rem;}
   .ia-hero {padding:1rem;}
@@ -192,15 +96,23 @@ h1, h2, h3, h4 {
 </div>
 """, unsafe_allow_html=True)
 
-st.caption(
-    f"Version {APP_VERSION} · Bangladesh equity research · "
-    "For research and education; not a buy/sell instruction."
-)
-
+st.caption(f"Version {APP_VERSION} · Bangladesh equity research · For research and education; not a buy/sell instruction.")
 px.defaults.template = "plotly_dark"
 
 
-# ------------------------- Utilities -------------------------
+# ------------------------- Secrets & Utilities -------------------------
+
+def _secret_value(name, default=""):
+    try:
+        value = st.secrets.get(name, default)
+        return str(value).strip() if value is not None else default
+    except Exception:
+        return default
+
+
+def _read_app_secret(name):
+    return _secret_value(name, "")
+
 
 def to_number(series):
     if isinstance(series, pd.Series):
@@ -219,10 +131,7 @@ def normalize_columns(df):
     if not isinstance(df, pd.DataFrame):
         return pd.DataFrame()
     out = df.copy()
-    out.columns = [
-        str(c).strip().lower().replace(" ", "_").replace(".", "")
-        for c in out.columns
-    ]
+    out.columns = [str(c).strip().lower().replace(" ", "_").replace(".", "") for c in out.columns]
     return out
 
 
@@ -260,15 +169,10 @@ def normalize_live_prices(df):
     if df.empty:
         return pd.DataFrame(columns=["symbol", "ltp"])
     aliases = {
-        "trading_code": "symbol",
-        "code": "symbol",
-        "last_trade_price": "ltp",
-        "last_price": "ltp",
-        "last_traded_price": "ltp",
-        "last": "ltp",
-        "total_trade": "trade",
-        "total_value": "value",
-        "total_volume": "volume",
+        "trading_code": "symbol", "code": "symbol",
+        "last_trade_price": "ltp", "last_price": "ltp",
+        "last_traded_price": "ltp", "last": "ltp",
+        "total_trade": "trade", "total_value": "value", "total_volume": "volume",
     }
     df = df.rename(columns={k: v for k, v in aliases.items() if k in df.columns})
     if "symbol" not in df.columns:
@@ -309,14 +213,12 @@ def combine_live_feeds(main_df, backup_df):
         result = main.copy()
         result["price_source"] = np.where(
             result["ltp"].notna() & result["ltp"].gt(0),
-            "Current trade feed",
-            "Missing / invalid",
+            "Current trade feed", "Missing / invalid",
         )
         return result
     result = main.merge(
         backup[["symbol", "ltp"]].rename(columns={"ltp": "fallback_ltp"}),
-        on="symbol",
-        how="outer",
+        on="symbol", how="outer",
     )
     if "ltp" not in result.columns:
         result["ltp"] = np.nan
@@ -358,13 +260,9 @@ def normalize_history(raw, symbol):
     df = df.dropna(subset=["date"]).copy()
     df["date"] = df["date"].dt.tz_localize(None).dt.normalize()
     aliases = {
-        "trading_code": "symbol",
-        "code": "symbol",
-        "last_trade_price": "ltp",
-        "last_price": "ltp",
-        "total_trade": "trade",
-        "total_value": "value",
-        "total_volume": "volume",
+        "trading_code": "symbol", "code": "symbol",
+        "last_trade_price": "ltp", "last_price": "ltp",
+        "total_trade": "trade", "total_value": "value", "total_volume": "volume",
     }
     df = df.rename(columns={k: v for k, v in aliases.items() if k in df.columns})
     for col in ["open", "high", "low", "close", "ltp", "ycp", "volume", "trade", "value"]:
@@ -466,35 +364,18 @@ def score_stock(technical):
     }[k] for k in components)
     raw_score = sum(components.values())
     score = round((raw_score / max_available) * 100, 1) if max_available else 0
-    if score >= 80:
-        rating = "Strong Bullish"
-    elif score >= 65:
-        rating = "Bullish"
-    elif score >= 50:
-        rating = "Neutral"
-    elif score >= 35:
-        rating = "Bearish"
-    else:
-        rating = "Strong Bearish"
+    rating = "Strong Bullish" if score >= 80 else ("Bullish" if score >= 65 else ("Neutral" if score >= 50 else ("Bearish" if score >= 35 else "Strong Bearish")))
     return {
-        "score": score,
-        "rating": rating,
+        "score": score, "rating": rating,
         "rsi_score": components.get("rsi_score", np.nan),
         "macd_score": components.get("macd_score", np.nan),
         "sma_score": components.get("sma_score", np.nan),
         "ema_score": components.get("ema_score", np.nan),
         "volume_score": components.get("volume_score", np.nan),
-        "rsi": rsi,
-        "macd": macd,
-        "macd_signal": signal,
-        "sma20": sma20,
-        "sma50": sma50,
-        "ema20": ema20,
-        "ema50": ema50,
-        "volume_ratio": vol_ratio,
-        "latest_date": row.get("date"),
-        "close": close,
-        "return_5d": row.get("Return_5D", np.nan),
+        "rsi": rsi, "macd": macd, "macd_signal": signal,
+        "sma20": sma20, "sma50": sma50, "ema20": ema20, "ema50": ema50,
+        "volume_ratio": vol_ratio, "latest_date": row.get("date"),
+        "close": close, "return_5d": row.get("Return_5D", np.nan),
         "return_20d": row.get("Return_20D", np.nan),
         "volatility_20d": row.get("Volatility_20D", np.nan),
     }
@@ -519,24 +400,6 @@ def rule_based_comment(row):
     if pd.notna(row.get("SMA50")):
         notes.append("Price is above SMA50." if row["close"] > row["SMA50"] else "Price is below SMA50.")
     return " ".join(notes) if notes else "Not enough indicator values for commentary."
-
-
-def iter_detail_tables(value, prefix="Company data"):
-    yield from stock_helpers.iter_detail_tables(value, prefix)
-
-
-def extract_scalar_details(value):
-    rows = []
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if not isinstance(item, (dict, list, tuple, pd.DataFrame)):
-                rows.append({"Field": str(key).replace("_", " ").title(), "Source value": item})
-            else:
-                rows.extend(extract_scalar_details(item))
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            rows.extend(extract_scalar_details(item))
-    return rows
 
 
 # ---------------------- BDShare import ----------------------
@@ -582,25 +445,14 @@ with st.sidebar:
     st.caption(f"BDShare: {BDSHARE_VERSION}")
     display_limit = st.selectbox("Ranking rows to display", [25, 50, 100, 200, 364, "All"], index=1)
     st.caption("Analysis covers full DSE universe; this only controls visible rows.")
-    min_value_lakh = st.number_input(
-        "Minimum traded value (BDT lakh)",
-        min_value=0.0,
-        max_value=10000.0,
-        value=0.0,
-        step=1.0,
-    )
+    min_value_lakh = st.number_input("Minimum traded value (BDT lakh)", min_value=0.0, max_value=10000.0, value=0.0, step=1.0)
     freshness_days = st.slider("Maximum historical-data age (calendar days)", 1, 15, FRESHNESS_DAYS)
     exclude_mutual_funds = st.checkbox("Exclude mutual funds (symbols ending MF)", value=True)
-    run_analysis = st.button(
-        "Refresh market data",
-        type="primary",
-        use_container_width=True,
-    )
+    run_analysis = st.button("Refresh market data", type="primary", use_container_width=True)
     st.caption("Data is supplied by BDShare/DSE. Verify source timestamps.")
 
 if not BDSHARE_READY:
     st.error(f"BDShare could not be imported: {BDSHARE_IMPORT_ERROR}")
-    st.code("pip install -r requirements.txt")
     st.stop()
 
 
@@ -618,13 +470,9 @@ def load_live_data():
         as_frame(market),
         as_frame(codes),
         {
-            "main": main_error,
-            "backup": backup_error,
-            "status": status_error,
-            "market": market_error,
-            "codes": codes_error,
-            "main_rows": len(as_frame(main)),
-            "backup_rows": len(as_frame(backup)),
+            "main": main_error, "backup": backup_error, "status": status_error,
+            "market": market_error, "codes": codes_error,
+            "main_rows": len(as_frame(main)), "backup_rows": len(as_frame(backup)),
         },
     )
 
@@ -669,9 +517,7 @@ if prices.empty:
 prices["ltp"] = to_number(prices["ltp"])
 prices["price_source"] = (
     prices.get("price_source", pd.Series("Unknown", index=prices.index))
-    .fillna("Unknown")
-    .astype(str)
-    .str.strip()
+    .fillna("Unknown").astype(str).str.strip()
 )
 
 st.session_state["price_lookup"] = {
@@ -681,13 +527,8 @@ st.session_state["price_lookup"] = {
 }
 
 positive_prices = prices[prices["ltp"].notna() & prices["ltp"].gt(0)].copy()
-current_feed_prices = positive_prices[
-    positive_prices["price_source"].str.lower().eq("current trade feed")
-].copy()
-fallback_prices = positive_prices[
-    positive_prices["price_source"].str.lower().str.contains("fallback", na=False)
-].copy()
-missing_or_invalid_prices = len(prices) - len(positive_prices)
+current_feed_prices = positive_prices[positive_prices["price_source"].str.lower().eq("current trade feed")].copy()
+fallback_prices = positive_prices[positive_prices["price_source"].str.lower().str.contains("fallback", na=False)].copy()
 
 valid_prices = current_feed_prices.copy()
 candidates = valid_prices.copy()
@@ -716,15 +557,12 @@ if min_value_lakh > 0 and candidates["ranking_activity"].notna().any() and ranki
 selected_symbols = candidates["symbol"].dropna().drop_duplicates().tolist()
 
 # ============================================================
-# MARKET INTELLIGENCE (StockNow-style overview + heatmap + sectors)
+# MARKET INTELLIGENCE (StockNow-style)
 # ============================================================
 
 st.subheader("Market Intelligence")
-
-# Top strip
 stock_helpers.render_market_summary_strip(prices, market_info)
 
-# DSEX trend chart
 market_df = normalize_columns(market_info)
 if not market_df.empty:
     date_col = next((c for c in market_df.columns if c in ["date", "trading_date", "datetime"]), None)
@@ -736,16 +574,10 @@ if not market_df.empty:
         if not chart_df.empty:
             fig = px.line(chart_df, x=date_col, y=dsex_col, title="DSEX Index Trend")
             fig.update_traces(line=dict(width=2.4, color="#16c784"), fill="tozeroy", fillcolor="rgba(22,199,132,0.10)")
-            fig.update_layout(
-                paper_bgcolor="#000000",
-                plot_bgcolor="#000000",
-                font=dict(color="#e5e7eb"),
-                margin=dict(l=12, r=12, t=48, b=12),
-                height=340,
-            )
+            fig.update_layout(paper_bgcolor="#000000", plot_bgcolor="#000000", font=dict(color="#e5e7eb"), margin=dict(l=12, r=12, t=48, b=12), height=340)
             st.plotly_chart(fig, use_container_width=True)
 
-# Sector / Category maps: derived lazily from company details cache if needed
+
 def get_sector_category_maps(symbols_list):
     sec_map, cat_map = {}, {}
     for s in symbols_list[:120]:
@@ -761,32 +593,27 @@ def get_sector_category_maps(symbols_list):
 
 sector_map, category_map = get_sector_category_maps(selected_symbols)
 
-# Market Heatmap + Sector Bars + Circuit/Events/Block Trades
 st.markdown("#### Market Heatmap")
 stock_helpers.render_sector_heatmap(prices, sector_map)
 
 st.markdown("#### Sector Analytics")
 stock_helpers.render_sector_stacked_bars(prices, sector_map, category_map)
 
-st.markdown("#### Circuit/Halt Shares · Upcoming Events · Block / Large Transactions")
-news_df_main, news_err_main = load_news()
+st.markdown("#### Circuit / Halt Shares · Upcoming Events · Block / Large Transactions")
+news_df_main, _ = load_news()
 stock_helpers.render_circuit_halt_and_events(prices, news_df_main)
 
 # ============================================================
-# TECHNICAL RESEARCH & STOCK RANKING (on-demand + DB persistence)
+# TECHNICAL RESEARCH & STOCK RANKING
 # ============================================================
 
 st.subheader("Technical Research & Stock Ranking")
 
 for _k, _v in [
-    ("ranking_cache", None),
-    ("diagnostics_cache", None),
-    ("diagnostic_rows_cache", []),
-    ("history_cache_state", {}),
-    ("selected_symbols_cache", []),
-    ("ranking_method_cache", ranking_method),
-    ("ranking_run_at_cache", ""),
-    ("ranking_run_id_cache", None),
+    ("ranking_cache", None), ("diagnostics_cache", None),
+    ("diagnostic_rows_cache", []), ("history_cache_state", {}),
+    ("selected_symbols_cache", []), ("ranking_method_cache", ranking_method),
+    ("ranking_run_at_cache", ""), ("ranking_run_id_cache", None),
 ]:
     if _k not in st.session_state:
         st.session_state[_k] = _v
@@ -796,54 +623,35 @@ if st.session_state["ranking_cache"] is None:
         latest_saved = db.get_latest_technical_ranking_run()
         if latest_saved:
             ranking_json = latest_saved.get("ranking_json") or "[]"
-            ranking_df = pd.read_json(ranking_json) if ranking_json and ranking_json != "[]" else pd.DataFrame()
-            diagnostics = json.loads(latest_saved.get("diagnostics_json") or "{}")
-            diag_rows = json.loads(latest_saved.get("diagnostic_rows_json") or "[]")
-            st.session_state["ranking_cache"] = ranking_df
-            st.session_state["diagnostics_cache"] = diagnostics
-            st.session_state["diagnostic_rows_cache"] = diag_rows
+            st.session_state["ranking_cache"] = pd.read_json(ranking_json) if ranking_json and ranking_json != "[]" else pd.DataFrame()
+            st.session_state["diagnostics_cache"] = json.loads(latest_saved.get("diagnostics_json") or "{}")
+            st.session_state["diagnostic_rows_cache"] = json.loads(latest_saved.get("diagnostic_rows_json") or "[]")
             st.session_state["ranking_method_cache"] = latest_saved.get("ranking_method") or ranking_method
             st.session_state["ranking_run_at_cache"] = latest_saved.get("run_at") or ""
             st.session_state["ranking_run_id_cache"] = latest_saved.get("id")
     except Exception:
         pass
 
-run_ranking_btn = st.button(
-    "Run Technical Ranking Now (Full DSE Universe)",
-    type="primary",
-    use_container_width=True,
-)
-
+run_ranking_btn = st.button("Run Technical Ranking Now (Full DSE Universe)", type="primary", use_container_width=True)
 should_run_ranking = run_analysis or run_ranking_btn
 end_date = now_dhaka().date()
 start_date = end_date - timedelta(days=HISTORY_DAYS)
 
 if should_run_ranking:
-    st.write(
-        f"Analysing full eligible universe: {len(selected_symbols)} symbols, "
-        f"ordered by {ranking_method.lower()}."
-    )
     ranking_results = []
     diagnostics = {
-        "selected": len(selected_symbols),
-        "successful_analysis": 0,
-        "no_historical_data": 0,
-        "stale_historical_data": 0,
-        "future_dates": 0,
-        "insufficient_technical_data": 0,
-        "history_errors": 0,
+        "selected": len(selected_symbols), "successful_analysis": 0,
+        "no_historical_data": 0, "stale_historical_data": 0,
+        "future_dates": 0, "insufficient_technical_data": 0, "history_errors": 0,
     }
     diagnostic_rows = []
     history_cache = {}
-
     progress = st.progress(0)
     status_text = st.empty()
 
     for i, symbol in enumerate(selected_symbols):
         status_text.write(f"Analysing {symbol} ({i + 1}/{len(selected_symbols)})")
-        raw_history, history_error = load_history(
-            symbol, start_date.isoformat(), end_date.isoformat()
-        )
+        raw_history, history_error = load_history(symbol, start_date.isoformat(), end_date.isoformat())
         if history_error:
             diagnostics["history_errors"] += 1
             diagnostic_rows.append({"Symbol": symbol, "Status": "History error", "Detail": history_error})
@@ -859,20 +667,15 @@ if should_run_ranking:
         today_naive = pd.Timestamp(now_dhaka().date())
         if latest_date > today_naive:
             diagnostics["future_dates"] += 1
-            diagnostic_rows.append({"Symbol": symbol, "Status": "Future date", "Detail": "Excluded"})
             progress.progress((i + 1) / max(len(selected_symbols), 1))
             continue
-
         age_days = (today_naive - latest_date).days
         if age_days > freshness_days:
             diagnostics["stale_historical_data"] += 1
-            diagnostic_rows.append({"Symbol": symbol, "Status": "Stale history", "Detail": f"{age_days} days old"})
             progress.progress((i + 1) / max(len(selected_symbols), 1))
             continue
-
         if len(raw_history) < 50:
             diagnostics["insufficient_technical_data"] += 1
-            diagnostic_rows.append({"Symbol": symbol, "Status": "Insufficient history", "Detail": f"{len(raw_history)} rows"})
             progress.progress((i + 1) / max(len(selected_symbols), 1))
             continue
 
@@ -880,7 +683,6 @@ if should_run_ranking:
         result = score_stock(technical)
         if result is None:
             diagnostics["insufficient_technical_data"] += 1
-            diagnostic_rows.append({"Symbol": symbol, "Status": "Insufficient indicators", "Detail": "Score unavailable"})
             progress.progress((i + 1) / max(len(selected_symbols), 1))
             continue
 
@@ -904,9 +706,7 @@ if should_run_ranking:
 
     ranking = pd.DataFrame(ranking_results)
     if not ranking.empty:
-        ranking = ranking.sort_values(
-            ["score", "Traded Value"], ascending=[False, False], na_position="last"
-        ).reset_index(drop=True)
+        ranking = ranking.sort_values(["score", "Traded Value"], ascending=[False, False], na_position="last").reset_index(drop=True)
         ranking.insert(0, "Rank", np.arange(1, len(ranking) + 1))
 
     run_at_str = now_dhaka().strftime("%Y-%m-%d %H:%M:%S")
@@ -920,13 +720,10 @@ if should_run_ranking:
 
     try:
         new_id = db.save_technical_ranking_run(
-            run_at=run_at_str,
-            ranking_method=ranking_method,
+            run_at=run_at_str, ranking_method=ranking_method,
             selected_count=len(selected_symbols),
             successful_count=diagnostics.get("successful_analysis", 0),
-            diagnostics=diagnostics,
-            diagnostic_rows=diagnostic_rows,
-            ranking_df=ranking,
+            diagnostics=diagnostics, diagnostic_rows=diagnostic_rows, ranking_df=ranking,
         )
         st.session_state["ranking_run_id_cache"] = new_id
         st.success(f"Technical ranking saved at {run_at_str} (Dhaka time).")
@@ -935,7 +732,6 @@ if should_run_ranking:
 
 ranking = st.session_state["ranking_cache"]
 diagnostics = st.session_state["diagnostics_cache"]
-diagnostic_rows = st.session_state["diagnostic_rows_cache"]
 history_cache = st.session_state["history_cache_state"]
 selected_symbols = st.session_state["selected_symbols_cache"]
 ranking_method = st.session_state["ranking_method_cache"]
@@ -946,12 +742,6 @@ if ranking is None:
 else:
     if ranking_run_at:
         st.info(f"Previous completed technical ranking: {ranking_run_at} (Dhaka time).")
-
-    dcols = st.columns(4)
-    dcols[0].metric("Successful analysis", diagnostics.get("successful_analysis", 0))
-    dcols[1].metric("No history", diagnostics.get("no_historical_data", 0))
-    dcols[2].metric("Stale history", diagnostics.get("stale_historical_data", 0))
-    dcols[3].metric("Insufficient data", diagnostics.get("insufficient_technical_data", 0))
 
     if not ranking.empty:
         visible_cols = [
@@ -965,8 +755,7 @@ else:
                 "score": "Score", "rating": "Rating", "rsi": "RSI",
                 "return_5d": "5D Return %", "return_20d": "20D Return %",
             }),
-            use_container_width=True,
-            hide_index=True,
+            use_container_width=True, hide_index=True,
         )
         st.download_button(
             "Download full stock ranking CSV",
@@ -976,17 +765,14 @@ else:
         )
 
     with st.expander("Previous saved technical ranking runs", expanded=False):
-        try:
-            runs = db.list_technical_ranking_runs(15)
-        except Exception:
-            runs = []
+        runs = db.list_technical_ranking_runs(15)
         if runs:
             st.dataframe(pd.DataFrame(runs), use_container_width=True, hide_index=True)
         else:
             st.caption("No saved technical ranking runs yet.")
 
 # ============================================================
-# INSTRUMENT RESEARCH + AI ADVICE (persistent, timestamped)
+# INSTRUMENT RESEARCH + PERSISTENT AI-WISE ADVICE
 # ============================================================
 
 st.subheader("Instrument Research")
@@ -1009,8 +795,6 @@ if selected_symbol:
         with st.spinner(f"Loading detailed history for {selected_symbol}..."):
             raw, err = load_history(selected_symbol, start_date.isoformat(), end_date.isoformat())
             selected_history = calculate_technical_indicators(raw) if not raw.empty else pd.DataFrame()
-        if err:
-            st.warning(err)
 
     if selected_history is not None and not selected_history.empty:
         last = selected_history.iloc[-1]
@@ -1032,20 +816,17 @@ if selected_symbol:
                     price_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history[col], name=col))
             price_fig.update_layout(
                 title=f"{selected_symbol} · Price & Moving Averages",
-                xaxis_title="Date",
-                yaxis_title="BDT",
-                paper_bgcolor="#000000",
-                plot_bgcolor="#000000",
-                font=dict(color="#e5e7eb"),
-                height=390,
+                xaxis_title="Date", yaxis_title="BDT",
+                paper_bgcolor="#000000", plot_bgcolor="#000000",
+                font=dict(color="#e5e7eb"), height=390,
             )
             st.plotly_chart(price_fig, use_container_width=True)
         with tab_candle:
             stock_helpers.render_candlestick(selected_symbol, selected_history)
 
-    # -------- PERSISTENT AI ADVICE (timestamped, refresh only on command) --------
+    # -------- PERSISTENT AI ADVICE --------
     st.markdown("#### AI-Wise Advice")
-    st.caption("Advice is saved with date & time in database. It stays until you click 'Generate Fresh AI Advice'.")
+    st.caption("Saved with date & time in database. Updates only when you click 'Generate Fresh AI Advice'.")
 
     latest_advice = None
     try:
@@ -1075,7 +856,6 @@ if selected_symbol:
             "technical_score": score_stock(selected_history) if selected_history is not None and not selected_history.empty else None,
             "rule_comment": rule_based_comment(selected_history.iloc[-1]) if selected_history is not None and not selected_history.empty else "",
         }
-
         prompt = (
             f"Give a concise institutional equity research advice for DSE stock {selected_symbol} "
             f"using only the supplied context: {json.dumps(context, default=str)}. "
@@ -1091,73 +871,53 @@ if selected_symbol:
                 model_used = _secret_value("GEMINI_MODEL", "gemini-3.5-flash-lite")
                 advice_text = stock_helpers.call_provider("Gemini", gemini_key, model_used, prompt, timeout=60)
             else:
-                st.error("No Groq or Gemini API key configured in Secrets.")
-                advice_text = ""
+                st.error("No Groq or Gemini API key configured.")
         except Exception as exc:
             st.error(f"AI advice failed: {exc}")
 
         if advice_text:
             run_at_str = now_dhaka().strftime("%Y-%m-%d %H:%M:%S")
-            action = "Watch"
             low_txt = advice_text.lower()
+            action = "Watch"
             if "buy" in low_txt or "accumulate" in low_txt:
                 action = "Buy / Accumulate"
             elif "avoid" in low_txt or "sell" in low_txt:
                 action = "Avoid / Sell"
             elif "hold" in low_txt:
                 action = "Hold"
-            confidence = "Medium"
-            if "high" in low_txt:
-                confidence = "High"
-            elif "low" in low_txt:
-                confidence = "Low"
-
+            confidence = "High" if "high" in low_txt else ("Low" if "low" in low_txt else "Medium")
             try:
                 db.save_ai_advice(
-                    run_at=run_at_str,
-                    symbol=selected_symbol,
-                    model=model_used,
-                    action=action,
-                    confidence=confidence,
+                    run_at=run_at_str, symbol=selected_symbol, model=model_used,
+                    action=action, confidence=confidence,
                     score=context.get("technical_score", {}).get("score") if isinstance(context.get("technical_score"), dict) else None,
-                    advice_text=advice_text,
-                    raw_json=json.dumps(context, default=str),
+                    advice_text=advice_text, raw_json=json.dumps(context, default=str),
                 )
                 st.success(f"Fresh AI advice saved for {selected_symbol} at {run_at_str}.")
                 st.rerun()
             except Exception as exc:
-                st.warning(f"Could not save advice to database: {exc}")
+                st.warning(f"Could not save advice: {exc}")
 
     with st.expander("Company Profile, Fundamentals, Shareholding & Charts", expanded=False):
         pe_df, _ = load_pe_data()
         pe_norm = normalize_columns(pe_df)
         details, details_error = load_company_details(selected_symbol)
-
         if details_error:
             st.caption(f"Company details unavailable: {details_error}")
         elif details is not None:
-            stock_helpers.render_fundamentals(
-                details,
-                pe_norm if not pe_norm.empty else None,
-                selected_symbol,
-                selected_history,
-            )
+            stock_helpers.render_fundamentals(details, pe_norm if not pe_norm.empty else None, selected_symbol, selected_history)
             stock_helpers.render_shareholding(details)
-
         if selected_history is not None and not selected_history.empty:
             stock_helpers.render_price_table(selected_history, 90)
             stock_helpers.render_seasonality(selected_history)
 
 # ============================================================
-# SHAREHOLDING MOVEMENT SCANNER (persisted + timestamped)
+# SHAREHOLDING MOVEMENT SCANNER
 # ============================================================
 
 st.divider()
 st.subheader("Shareholding Movement Scanner")
-st.caption(
-    "Scans company shareholding tables for changes between the two latest reported dates. "
-    "Positive changes in Director, Government, Institutional and Foreign holdings are treated as positive signals."
-)
+st.caption("Scans company shareholding tables for changes between the two latest reported dates.")
 
 if "ownership_scan_df" not in st.session_state:
     st.session_state["ownership_scan_df"] = None
@@ -1171,8 +931,7 @@ if st.session_state["ownership_scan_df"] is None:
         latest_own = db.get_latest_ownership_scan_run()
         if latest_own:
             results_json = latest_own.get("results_json") or "[]"
-            df = pd.read_json(results_json) if results_json and results_json != "[]" else pd.DataFrame()
-            st.session_state["ownership_scan_df"] = df
+            st.session_state["ownership_scan_df"] = pd.read_json(results_json) if results_json and results_json != "[]" else pd.DataFrame()
             st.session_state["ownership_scan_run_at"] = latest_own.get("run_at") or ""
             st.session_state["ownership_scan_run_id"] = latest_own.get("id")
     except Exception:
@@ -1180,7 +939,6 @@ if st.session_state["ownership_scan_df"] is None:
 
 if st.button("Scan DSE universe for ownership changes", key="ownership_scan_button", use_container_width=True):
     from ownership import find_shareholding_changes
-
     ownership_rows = []
     ownership_progress = st.progress(0.0)
     ownership_status = st.empty()
@@ -1214,21 +972,14 @@ if st.button("Scan DSE universe for ownership changes", key="ownership_scan_butt
 
     if ownership_rows:
         ownership_df = pd.DataFrame(ownership_rows)
-        ownership_df = ownership_df.sort_values(
-            ["Core positive count", "Symbol"], ascending=[False, True]
-        ).reset_index(drop=True)
+        ownership_df = ownership_df.sort_values(["Core positive count", "Symbol"], ascending=[False, True]).reset_index(drop=True)
         ownership_df.insert(0, "Rank", np.arange(1, len(ownership_df) + 1))
         run_at_str = now_dhaka().strftime("%Y-%m-%d %H:%M:%S")
         display_df = ownership_df.drop(columns=["Core positive count"], errors="ignore")
         st.session_state["ownership_scan_df"] = display_df
         st.session_state["ownership_scan_run_at"] = run_at_str
         try:
-            new_id = db.save_ownership_scan_run(
-                run_at_str,
-                ownership_df["Symbol"].nunique(),
-                len(ownership_df),
-                display_df,
-            )
+            new_id = db.save_ownership_scan_run(run_at_str, ownership_df["Symbol"].nunique(), len(ownership_df), display_df)
             st.session_state["ownership_scan_run_id"] = new_id
         except Exception as exc:
             st.warning(f"Could not save ownership scan: {exc}")
@@ -1249,24 +1000,18 @@ if isinstance(own_df, pd.DataFrame) and not own_df.empty:
         mime="text/csv",
     )
     with st.expander("Previous saved ownership scans", expanded=False):
-        try:
-            own_runs = db.list_ownership_scan_runs(15)
-        except Exception:
-            own_runs = []
+        own_runs = db.list_ownership_scan_runs(15)
         if own_runs:
             st.dataframe(pd.DataFrame(own_runs), use_container_width=True, hide_index=True)
         else:
             st.caption("No saved ownership scans yet.")
 
 # ============================================================
-# LIVE MARKET WATCH + NEWS
+# LIVE MARKET WATCH & NEWS
 # ============================================================
 
 st.subheader("Live Market Watch")
-watch_cols = [
-    c for c in ["symbol", "ltp", "change", "trade", "value", "volume", "price_source"]
-    if c in valid_prices.columns
-]
+watch_cols = [c for c in ["symbol", "ltp", "change", "trade", "value", "volume", "price_source"] if c in valid_prices.columns]
 if watch_cols:
     movers = valid_prices.copy()
     if "change" in movers.columns:
@@ -1278,7 +1023,7 @@ with st.expander("DSE News & Announcements", expanded=False):
     if news_error:
         st.info(f"News feed unavailable: {news_error}")
     elif news_df.empty:
-        st.info("No news items returned by BDShare.")
+        st.info("No news items returned.")
     else:
         stock_helpers.render_news_cards(news_df, selected_symbol)
 
@@ -1287,7 +1032,7 @@ with st.expander("DSE News & Announcements", expanded=False):
 # ============================================================
 
 st.subheader("Risk & Position Sizing")
-st.caption("Illustrative arithmetic only. It does not determine whether a stock is suitable.")
+st.caption("Illustrative arithmetic only.")
 risk_a, risk_b, risk_c = st.columns(3)
 with risk_a:
     capital = st.number_input("Portfolio value (BDT)", min_value=0.0, value=100000.0, step=10000.0)
@@ -1302,81 +1047,159 @@ if entry_price > 0:
     per_share_risk = entry_price - stop_price
     quantity = math.floor(risk_amount / per_share_risk) if per_share_risk > 0 else 0
     st.write(
-        f"Risk budget: **৳{risk_amount:,.2f}** · "
-        f"Illustrative stop: **৳{stop_price:,.2f}** · "
-        f"Quantity by risk formula: **{quantity:,} shares** · "
-        f"Estimated position value: **৳{quantity * entry_price:,.2f}**"
+        f"Risk budget: **৳{risk_amount:,.2f}** · Illustrative stop: **৳{stop_price:,.2f}** · "
+        f"Quantity: **{quantity:,} shares** · Est. value: **৳{quantity * entry_price:,.2f}**"
     )
-    st.caption("Excludes fees, slippage, liquidity limits, price gaps and exchange rules.")
-
 
 # ============================================================
-# PRIVATE AI RESEARCH DESK
+# MULTI-MODEL AI COMPARISON & PRIVATE AI DESK
 # ============================================================
 
-def _read_app_secret(name):
-    try:
-        value = st.secrets.get(name, "")
-        return str(value).strip() if value is not None else ""
-    except Exception:
+AI_PROVIDERS = {
+    "Groq-120B": {"secret": "GROQ_COMPARE_API_KEY", "model_secret": "GROQ_COMPARE_MODEL", "default_model": "openai/gpt-oss-120b"},
+    "Groq-20B": {"secret": "GROQ_COMPARE_API_KEY", "model_secret": "GROQ_COMPARE_MODEL_2", "default_model": "openai/gpt-oss-20b"},
+    "OpenRouter-Llama": {"secret": "OPENROUTER_API_KEY", "model_secret": "OPENROUTER_MODEL", "default_model": "meta-llama/llama-3.3-70b-instruct:free"},
+    "OpenRouter-DeepSeek": {"secret": "OPENROUTER_API_KEY", "model_secret": "OPENROUTER_MODEL_2", "default_model": "deepseek/deepseek-r1:free"},
+    "Gemini": {"secret": "GEMINI_API_KEY", "model_secret": "GEMINI_MODEL", "default_model": "gemini-3.5-flash-lite"},
+}
+
+
+def _parse_model_picks(text, known_symbols):
+    if not text:
+        return []
+    upper = str(text).upper()
+    found = []
+    for sym in known_symbols:
+        sym_u = str(sym).upper().strip()
+        if not sym_u:
+            continue
+        pattern = r"(?<![A-Z0-9])" + re.escape(sym_u) + r"(?![A-Z0-9])"
+        m = re.search(pattern, upper)
+        if m:
+            found.append((m.start(), sym_u))
+    found.sort(key=lambda x: x[0])
+    seen, ordered = set(), []
+    for _pos, sym in found:
+        if sym not in seen:
+            seen.add(sym)
+            ordered.append(sym)
+    return ordered[:5]
+
+
+def _extract_remark(text, symbol, max_len=250):
+    if not text or not symbol:
         return ""
+    lines = [ln.strip() for ln in str(text).splitlines() if ln.strip()]
+    sym_u = str(symbol).upper()
+    for i, ln in enumerate(lines):
+        if sym_u in ln.upper():
+            chunk = ln
+            if len(chunk) < 40 and i + 1 < len(lines):
+                chunk = chunk + " " + lines[i + 1]
+            return re.sub(r"\s+", " ", chunk)[:max_len]
+    return ""
 
 
-def _secret_value(name, default=""):
-    try:
-        value = st.secrets.get(name, default)
-        return str(value).strip() if value is not None else default
-    except Exception:
-        return default
-
-
-def _ai_dataframe_records(frame, columns, limit=15):
-    if not isinstance(frame, pd.DataFrame) or frame.empty:
-        return []
-    use_cols = [col for col in columns if col in frame.columns]
-    if not use_cols:
-        return []
-    try:
-        clean = frame[use_cols].head(limit).copy()
-        return json.loads(clean.to_json(orient="records", date_format="iso"))
-    except Exception:
-        return []
-
-
-def build_ai_market_context():
-    ranking_columns = [
-        "Rank", "Symbol", "score", "rating", "rsi", "macd", "macd_signal",
-        "return_5d", "return_20d", "LTP", "Traded Value", "Volume",
-    ]
-    market_columns = ["symbol", "ltp", "change", "trade", "value", "volume", "price_source"]
+def render_five_model_comparison():
+    st.divider()
+    st.subheader("Multi-Model AI Stock Research Comparison")
     ranking_df = ranking if isinstance(ranking, pd.DataFrame) else pd.DataFrame()
+    if ranking_df.empty:
+        st.info("Run technical ranking first.")
+        return
 
-    context = {
-        "app": "INVEST-AI BD",
-        "market_status_reported_by_source": str(market_status),
-        "retrieved_at_dhaka": now_dhaka().isoformat(),
-        "technical_ranking_generated_at": ranking_run_at,
-        "ranking_method": ranking_method,
-        "ranking_top_15": _ai_dataframe_records(ranking_df, ranking_columns, 15),
-        "current_feed_activity_top_10": _ai_dataframe_records(
-            valid_prices.sort_values("value", ascending=False, na_position="last")
-            if "value" in valid_prices.columns else valid_prices,
-            market_columns,
-            10,
-        ),
-        "selected_symbol": str(selected_symbol) if selected_symbol else None,
-    }
-    return context
+    ready = {name: _secret_value(cfg["secret"]) for name, cfg in AI_PROVIDERS.items()}
+    status_cols = st.columns(len(AI_PROVIDERS))
+    for col, (name, key) in zip(status_cols, ready.items()):
+        col.metric(name, "Connected" if key else "Not configured")
+
+    if st.button("Test all provider connections", use_container_width=True):
+        for _name, _cfg in AI_PROVIDERS.items():
+            _key = ready.get(_name, "")
+            if not _key:
+                st.warning(f"{_name}: Not configured")
+                continue
+            _model = _secret_value(_cfg["model_secret"], _cfg["default_model"])
+            _ok, _msg = stock_helpers.test_provider(_name, _key, _model)
+            if _ok:
+                st.success(f"{_name} · {_model}: {_msg}")
+            else:
+                st.error(f"{_name} · {_model}: {_msg}")
+
+    if st.button("Run multi-model comparison", type="primary", disabled=not any(ready.values()), use_container_width=True):
+        compact_cols = [c for c in ["Rank", "Symbol", "score", "rating", "rsi", "return_5d", "return_20d"] if c in ranking_df.columns]
+        candidate_payload = ranking_df.head(40)[compact_cols].round(2).replace({np.nan: None}).to_dict(orient="records")
+        prompt = (
+            "Review the DSE technical-ranking candidate list and select UP TO FIVE stocks ONLY from this list. "
+            "Return Symbol, rationale, key risk, confidence (low/medium/high), and research disclaimer. Candidate data: "
+            + json.dumps(candidate_payload, ensure_ascii=False, default=str)
+        )
+        outputs = {}
+        progress_ai = st.progress(0)
+        for idx, (name, cfg) in enumerate(AI_PROVIDERS.items(), start=1):
+            key = ready[name]
+            if not key:
+                outputs[name] = {"status": "Not configured", "text": "API key not configured."}
+            else:
+                try:
+                    model = _secret_value(cfg["model_secret"], cfg["default_model"])
+                    answer = stock_helpers.call_provider(name, key, model, prompt, timeout=90)
+                    outputs[name] = {"status": f"Completed · {model}", "text": answer}
+                except Exception as exc:
+                    outputs[name] = {"status": "Request failed", "text": str(exc)}
+            progress_ai.progress(idx / len(AI_PROVIDERS))
+        progress_ai.empty()
+        st.session_state["five_model_outputs"] = outputs
+
+    outputs = st.session_state.get("five_model_outputs", {})
+    if outputs:
+        for name, result in outputs.items():
+            if not result:
+                continue
+            with st.expander(f"{name} · {result['status']}", expanded=(result["status"] not in ["Not configured"])):
+                st.markdown(result["text"])
+
+        known_symbols = ranking_df["Symbol"].astype(str).str.upper().tolist()
+        completed = {name: res for name, res in outputs.items() if res and str(res.get("status", "")).startswith("Completed")}
+        if completed:
+            rows = []
+            per_model_remarks = {}
+            for name, res in completed.items():
+                picks = _parse_model_picks(res.get("text", ""), known_symbols)
+                per_model_remarks[name] = {}
+                for rank_idx, sym in enumerate(picks, start=1):
+                    remark = _extract_remark(res.get("text", ""), sym)
+                    per_model_remarks[name][sym] = remark
+                    rows.append({"Model": name, "Rank": rank_idx, "Symbol": sym, "Remark": remark})
+            if rows:
+                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+            if st.button("Save all model picks to Supabase", key="save_ai_picks_button", use_container_width=True):
+                run_id = db.save_ai_run(models=",".join(completed.keys()), rows_sent=min(40, len(ranking_df)), note="Multi-model comparison")
+                pred_rows = []
+                for name, res in completed.items():
+                    picks = _parse_model_picks(res.get("text", ""), known_symbols)
+                    for idx, sym in enumerate(picks, start=1):
+                        pred_rows.append({
+                            "model": name, "rank": idx, "symbol": sym,
+                            "remark": per_model_remarks.get(name, {}).get(sym, ""),
+                        })
+                if pred_rows:
+                    today_str = now_dhaka().date().isoformat()
+                    n = db.save_ai_predictions(today_str, pred_rows, run_id=run_id)
+                    st.success(f"Saved {n} picks for {today_str}.")
+                else:
+                    st.info("No symbols detected to save.")
+
+
+render_five_model_comparison()
 
 
 def render_private_ai_assistant():
     st.divider()
     st.subheader("Private AI Research Desk")
-    st.caption("Ask about rankings, indicators, or market diagnostics.")
-
     api_key = _read_app_secret("GROQ_API_KEY")
     assistant_password = _read_app_secret("AI_ASSISTANT_PASSWORD")
-
     if not api_key or not assistant_password:
         st.warning("Add GROQ_API_KEY and AI_ASSISTANT_PASSWORD in Streamlit Secrets.")
         return
@@ -1387,4 +1210,87 @@ def render_private_ai_assistant():
         st.session_state.ai_assistant_messages = []
 
     if not st.session_state.ai_assistant_authenticated:
-        with st
+        with st.form("ai_assistant_login_form"):
+            entered_password = st.text_input("Private assistant password", type="password")
+            login_clicked = st.form_submit_button("Unlock AI assistant")
+        if login_clicked:
+            if hmac.compare_digest(entered_password, assistant_password):
+                st.session_state.ai_assistant_authenticated = True
+                st.rerun()
+            else:
+                st.error("Incorrect password.")
+        return
+
+    if st.button("Lock assistant", key="ai_lock_button"):
+        st.session_state.ai_assistant_authenticated = False
+        st.session_state.ai_assistant_messages = []
+        st.rerun()
+
+    for message in st.session_state.ai_assistant_messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+
+    user_prompt = st.chat_input("Ask about rankings, RSI, MACD, risk signals...")
+    if user_prompt:
+        st.session_state.ai_assistant_messages.append({"role": "user", "content": user_prompt[:3000]})
+        with st.chat_message("user"):
+            st.markdown(user_prompt[:3000])
+
+        ranking_df = ranking if isinstance(ranking, pd.DataFrame) else pd.DataFrame()
+        context = {
+            "retrieved_at_dhaka": now_dhaka().isoformat(),
+            "selected_symbol": selected_symbol,
+            "ranking_top_15": json.loads(ranking_df.head(15).to_json(orient="records")) if not ranking_df.empty else [],
+        }
+        system_prompt = (
+            "You are the private research assistant inside INVEST-AI BD. Use ONLY supplied context. "
+            "Never invent facts. State limitations. Educational research only.\n\nCONTEXT:\n"
+            + json.dumps(context, default=str)
+        )
+        chat_messages = [{"role": "system", "content": system_prompt}] + st.session_state.ai_assistant_messages[-10:]
+
+        try:
+            from groq import Groq
+            client = Groq(api_key=api_key)
+            with st.chat_message("assistant"):
+                with st.spinner("Analysing..."):
+                    completion = client.chat.completions.create(
+                        model="openai/gpt-oss-120b", messages=chat_messages, stream=False
+                    )
+                    answer = completion.choices[0].message.content or "Empty response."
+                st.markdown(answer)
+            st.session_state.ai_assistant_messages.append({"role": "assistant", "content": answer})
+        except Exception as exc:
+            st.error(f"AI request failed: {exc}")
+
+
+render_private_ai_assistant()
+
+# ============================================================
+# PERSONAL WATCHLIST
+# ============================================================
+
+st.divider()
+st.subheader("Personal Watchlist")
+if "user_watchlist" not in st.session_state:
+    st.session_state.user_watchlist = []
+wl_a, wl_b = st.columns([2, 1])
+with wl_a:
+    watch_symbol = st.selectbox("Add a symbol", sorted(prices["symbol"].dropna().astype(str).unique()), key="watchlist_add_symbol")
+with wl_b:
+    st.write("")
+    st.write("")
+    if st.button("Add to watchlist", use_container_width=True):
+        if watch_symbol not in st.session_state.user_watchlist:
+            st.session_state.user_watchlist.append(watch_symbol)
+if st.session_state.user_watchlist:
+    watch_df = prices[prices["symbol"].isin(st.session_state.user_watchlist)].copy()
+    cols = [c for c in ["symbol", "ltp", "change", "value", "volume", "price_source"] if c in watch_df.columns]
+    st.dataframe(watch_df[cols], use_container_width=True, hide_index=True)
+    if st.button("Clear watchlist"):
+        st.session_state.user_watchlist = []
+else:
+    st.caption("Your watchlist is empty.")
+
+st.divider()
+st.caption("INVEST-AI BD uses source-reported DSE/BDShare data and transparent technical rules. Not financial advice.")
