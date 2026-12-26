@@ -1292,11 +1292,9 @@ def render_private_ai_assistant():
 # FIVE-MODEL AI STOCK RESEARCH COMPARISON
 # ============================================================
 AI_PROVIDERS = {
-    "ChatGPT":  {"secret": "OPENAI_API_KEY",    "model_secret": "OPENAI_MODEL",    "default_model": "gpt-4o-mini"},
-    "Claude":   {"secret": "ANTHROPIC_API_KEY", "model_secret": "ANTHROPIC_MODEL", "default_model": "claude-3-5-sonnet-20241022"},
-    "Grok":     {"secret": "XAI_API_KEY",       "model_secret": "XAI_MODEL",       "default_model": "grok-2-latest"},
-    "DeepSeek": {"secret": "DEEPSEEK_API_KEY",  "model_secret": "DEEPSEEK_MODEL",  "default_model": "deepseek-chat"},
-    "Gemini":   {"secret": "GEMINI_API_KEY",    "model_secret": "GEMINI_MODEL",    "default_model": "gemini-1.5-flash"},
+    "Groq-120B": {"secret": "GROQ_COMPARE_API_KEY", "model_secret": "GROQ_COMPARE_MODEL", "default_model": "openai/gpt-oss-120b"},
+    "Groq-20B":  {"secret": "GROQ_COMPARE_API_KEY", "model_secret": "GROQ_COMPARE_MODEL_2", "default_model": "openai/gpt-oss-20b"},
+    "Gemini":    {"secret": "GEMINI_API_KEY",       "model_secret": "GEMINI_MODEL",       "default_model": "gemini-3.5-flash-lite"},
 }
 
 
@@ -1309,6 +1307,8 @@ def _secret_value(name, default=""):
 
 
 def _provider_request(provider, api_key, model, prompt):
+    if provider.startswith("Groq"):
+        return stock_helpers.call_provider("Groq", api_key, model, prompt, timeout=90)
     return stock_helpers.call_provider(provider, api_key, model, prompt, timeout=90)
 
 
