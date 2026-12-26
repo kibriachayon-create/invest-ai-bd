@@ -24,14 +24,25 @@ def _find_col(cols, tokens):
     return None
 
 
-def extract_shareholding_changes(frame):
-    """
-    Given a DataFrame from company details, try to parse a DSE shareholding
-    pattern table with multiple dates and compute the change between the
-    latest two dates for: director, govt, institute, foreign, public.
+def _iter_detail_tables(value, prefix="Company data"):
+    if isinstance(value, pd.DataFrame):
+        if not value.empty:
+            yield prefix, value.copy()
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            yield from _iter_detail_tables(
+                child, f"{prefix} · {str(key).replace('_', ' ').title()}"
+            )
+    elif isinstance(value, (list, tuple)) and value:
+        try:
+            frame = pd.DataFrame(value)
+            if not frame.empty:
+                yield prefix, frame
+        except Exception:
+            return
 
-    Returns a dict or None if not a shareholding table.
-    """
+
+def extract_shareholding_changes(frame):
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         return None
 
@@ -52,7 +63,6 @@ def extract_shareholding_changes(frame):
     if not col_map:
         return None
 
-    # Find date column
     date_col = None
     for c in frame.columns:
         if "date" in str(c).lower():
@@ -103,9 +113,7 @@ def find_shareholding_changes(details):
     Walk all DataFrames inside the company-details dict and return the first
     valid shareholding change result.
     """
-    from app import iter_detail_tables  # local import to avoid circularity
-
-    for _name, frame in iter_detail_tables(details):
+    for _name, frame in _iter_detail_tables(details):
         res = extract_shareholding_changes(frame)
         if res:
             return res
