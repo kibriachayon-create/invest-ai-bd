@@ -961,58 +961,127 @@ if entry_price > 0:
     quantity = math.floor(risk_amount / per_share_risk) if per_share_risk > 0 else 0
     st.write(f"Risk budget: **৳{risk_amount:,.2f}** · Illustrative stop: **৳{stop_price:,.2f}** · Quantity: **{quantity:,} shares** · Est. value: **৳{quantity * entry_price:,.2f}**")
 
+import time
+
 # ============================================================
-# MULTI-MODEL AI COMPARISON
+# MULTI-MODEL AI COMPARISON (Upgraded: structured JSON + self-consistency + consensus)
 # ============================================================
 
 AI_PROVIDERS = {
-    "Groq-120B": {"secret": "GROQ_COMPARE_API_KEY", "model_secret": "GROQ_COMPARE_MODEL", "default_model": "openai/gpt-oss-120b"},
-    "Groq-20B": {"secret": "GROQ_COMPARE_API_KEY", "model_secret": "GROQ_COMPARE_MODEL_2", "default_model": "openai/gpt-oss-20b"},
-    "OpenRouter-Llama": {"secret": "OPENROUTER_API_KEY", "model_secret": "OPENROUTER_MODEL", "default_model": "meta-llama/llama-3.3-70b-instruct:free"},
-    "OpenRouter-DeepSeek": {"secret": "OPENROUTER_API_KEY", "model_secret": "OPENROUTER_MODEL_2", "default_model": "deepseek/deepseek-r1:free"},
-    "Gemini": {"secret": "GEMINI_API_KEY", "model_secret": "GEMINI_MODEL", "default_model": "gemini-3.5-flash-lite"},
+    "Groq-120B": {
+        "secret": "GROQ_COMPARE_API_KEY",
+        "model_secret": "GROQ_COMPARE_MODEL",
+        "default_model": "openai/gpt-oss-120b",
+        "role": "technical momentum analyst",
+        "samples": 1,
+    },
+    "Groq-20B": {
+        "secret": "GROQ_COMPARE_API_KEY",
+        "model_secret": "GROQ_COMPARE_MODEL_2",
+        "default_model": "openai/gpt-oss-20b",
+        "role": "liquidity and risk analyst",
+        "samples": 1,
+    },
+    "OpenRouter-Llama": {
+        "secret": "OPENROUTER_API_KEY",
+        "model_secret": "OPENROUTER_MODEL",
+        "default_model": "meta-llama/llama-3.3-70b-instruct:free",
+        "role": "value and fundamentals analyst",
+        "samples": 2,
+    },
+    "Gemini": {
+        "secret": "GEMINI_API_KEY",
+        "model_secret": "GEMINI_MODEL",
+        "default_model": "gemini-3.5-flash-lite",
+        "role": "contrarian risk analyst",
+        "samples": 2,
+    },
 }
 
+CONFIDENCE_WEIGHT = {"high": 0.9, "medium": 0.6, "low": 0.3}
 
-def _parse_model_picks(text, known_symbols):
+
+def _parse_json_picks(text, known_symbols):
+    picks = []
     if not text:
-        return []
+        return picks
+    try:
+        data = json.loads(text)
+        raw_picks = data.get("picks", data if isinstance(data, list) else [])
+        for i, item in enumerate(raw_picks[:5], start=1):
+            sym = str(item.get("symbol", "")).upper().strip()
+            if sym in known_symbols:
+                picks.append({
+                    "symbol": sym,
+                    "rank": i,
+                    "confidence": str(item.get("confidence", "medium")).lower(),
+                    "rationale": str(item.get("rationale", ""))[:300],
+                    "key_risk": str(item.get("key_risk", ""))[:200],
+                })
+        if picks:
+            return picks
+    except Exception:
+        pass
+
     upper = str(text).upper()
     found = []
     for sym in known_symbols:
-        sym_u = str(sym).upper().strip()
-        if not sym_u:
-            continue
-        pattern = r"(?<![A-Z0-9])" + re.escape(sym_u) + r"(?![A-Z0-9])"
+        pattern = r"(?<![A-Z0-9])" + re.escape(str(sym).upper()) + r"(?![A-Z0-9])"
         m = re.search(pattern, upper)
         if m:
-            found.append((m.start(), sym_u))
+            found.append((m.start(), str(sym).upper()))
     found.sort(key=lambda x: x[0])
-    seen, ordered = set(), []
+    seen = set()
     for _pos, sym in found:
         if sym not in seen:
             seen.add(sym)
-            ordered.append(sym)
-    return ordered[:5]
+            picks.append({
+                "symbol": sym,
+                "rank": len(picks) + 1,
+                "confidence": "medium",
+                "rationale": "",
+                "key_risk": "",
+            })
+        if len(picks) == 5:
+            break
+    return picks
 
 
-def _extract_remark(text, symbol, max_len=250):
-    if not text or not symbol:
-        return ""
-    lines = [ln.strip() for ln in str(text).splitlines() if ln.strip()]
-    sym_u = str(symbol).upper()
-    for i, ln in enumerate(lines):
-        if sym_u in ln.upper():
-            chunk = ln
-            if len(chunk) < 40 and i + 1 < len(lines):
-                chunk = chunk + " " + lines[i + 1]
-            return re.sub(r"\s+", " ", chunk)[:max_len]
-    return ""
+def _build_structured_prompt(role, candidate_payload):
+    return (
+        f"You are a cautious Bangladesh DSE {role}. "
+        "Review the candidate list below and select UP TO FIVE stocks ONLY from this list. "
+        "Do not invent symbols or external facts.\n\n"
+        "Return ONLY a valid JSON object with this exact schema:\n"
+        "{\n"
+        '  "picks": [\n'
+        '    {"symbol": "TICKER", "rank": 1, "confidence": "high|medium|low", '
+        '"rationale": "one sentence", "key_risk": "one sentence"}\n'
+        "  ],\n"
+        '  "reviewed_rows": 35,\n'
+        '  "disclaimer": "Research only, not a buy/sell instruction."\n'
+        "}\n\n"
+        "Candidate data:\n" + json.dumps(candidate_payload, ensure_ascii=False, default=str)
+    )
+
+
+def _call_with_samples(provider, api_key, model, prompt, samples):
+    results = []
+    for i in range(max(1, samples)):
+        try:
+            ans = stock_helpers.call_provider(provider, api_key, model, prompt, timeout=90)
+            results.append(ans)
+        except Exception as exc:
+            results.append(f"__ERROR__: {exc}")
+        if samples > 1:
+            time.sleep(1.5)
+    return results
 
 
 def render_five_model_comparison():
     st.divider()
     st.subheader("Multi-Model AI Stock Research Comparison")
+
     ranking_df = ranking if isinstance(ranking, pd.DataFrame) else pd.DataFrame()
     if ranking_df.empty:
         st.info("Run technical ranking first.")
@@ -1037,67 +1106,154 @@ def render_five_model_comparison():
                 st.error(f"{_name} · {_model}: {_msg}")
 
     if st.button("Run multi-model comparison", type="primary", disabled=not any(ready.values()), use_container_width=True):
-        compact_cols = [c for c in ["Rank", "Symbol", "score", "rating", "rsi", "return_5d", "return_20d"] if c in ranking_df.columns]
-        candidate_payload = ranking_df.head(40)[compact_cols].round(2).replace({np.nan: None}).to_dict(orient="records")
-        prompt = (
-            "Review the DSE technical-ranking candidate list and select UP TO FIVE stocks ONLY from this list. "
-            "Return Symbol, rationale, key risk, confidence (low/medium/high), and research disclaimer. Candidate data: "
-            + json.dumps(candidate_payload, ensure_ascii=False, default=str)
+        compact_cols = [
+            c for c in ["Rank", "Symbol", "score", "rating", "rsi", "return_5d", "return_20d"]
+            if c in ranking_df.columns
+        ]
+        max_rows = 35
+        candidate_payload = (
+            ranking_df.head(max_rows)[compact_cols]
+            .round(2)
+            .replace({np.nan: None})
+            .to_dict(orient="records")
         )
+
         outputs = {}
         progress_ai = st.progress(0)
+
         for idx, (name, cfg) in enumerate(AI_PROVIDERS.items(), start=1):
             key = ready[name]
             if not key:
-                outputs[name] = {"status": "Not configured", "text": "API key not configured."}
-            else:
-                try:
-                    model = _secret_value(cfg["model_secret"], cfg["default_model"])
-                    answer = stock_helpers.call_provider(name, key, model, prompt, timeout=90)
-                    outputs[name] = {"status": f"Completed · {model}", "text": answer}
-                except Exception as exc:
-                    outputs[name] = {"status": "Request failed", "text": str(exc)}
+                outputs[name] = {"status": "Not configured", "text": "API key not configured.", "picks": []}
+                continue
+
+            model = _secret_value(cfg["model_secret"], cfg["default_model"])
+            prompt = _build_structured_prompt(cfg["role"], candidate_payload)
+            texts = _call_with_samples(name, key, model, prompt, cfg.get("samples", 1))
+
+            symbol_votes = {}
+            known = ranking_df["Symbol"].astype(str).str.upper().tolist()
+            for txt in texts:
+                for p in _parse_json_picks(txt, known):
+                    sym = p["symbol"]
+                    symbol_votes.setdefault(sym, {"count": 0, "ranks": [], "confidence": [], "rationale": "", "key_risk": ""})
+                    symbol_votes[sym]["count"] += 1
+                    symbol_votes[sym]["ranks"].append(p["rank"])
+                    symbol_votes[sym]["confidence"].append(p["confidence"])
+                    if p["rationale"] and not symbol_votes[sym]["rationale"]:
+                        symbol_votes[sym]["rationale"] = p["rationale"]
+                    if p["key_risk"] and not symbol_votes[sym]["key_risk"]:
+                        symbol_votes[sym]["key_risk"] = p["key_risk"]
+
+            merged_picks = []
+            for sym, v in symbol_votes.items():
+                avg_rank = sum(v["ranks"]) / len(v["ranks"])
+                conf_w = sum(CONFIDENCE_WEIGHT.get(c, 0.6) for c in v["confidence"]) / len(v["confidence"])
+                merged_picks.append({
+                    "symbol": sym,
+                    "rank": round(avg_rank, 1),
+                    "confidence": max(set(v["confidence"]), key=v["confidence"].count),
+                    "confidence_weight": round(conf_w, 2),
+                    "rationale": v["rationale"],
+                    "key_risk": v["key_risk"],
+                })
+            merged_picks.sort(key=lambda x: x["rank"])
+            merged_picks = merged_picks[:5]
+
+            outputs[name] = {
+                "status": f"Completed · {model}" if any(not t.startswith("__ERROR__") for t in texts) else "Request failed",
+                "text": "\n\n---\n\n".join(texts),
+                "picks": merged_picks,
+            }
             progress_ai.progress(idx / len(AI_PROVIDERS))
+
         progress_ai.empty()
         st.session_state["five_model_outputs"] = outputs
 
     outputs = st.session_state.get("five_model_outputs", {})
-    if outputs:
-        for name, result in outputs.items():
-            if not result:
-                continue
-            with st.expander(f"{name} · {result['status']}", expanded=(result["status"] not in ["Not configured"])):
-                st.markdown(result["text"])
+    if not outputs:
+        return
 
-        known_symbols = ranking_df["Symbol"].astype(str).str.upper().tolist()
-        completed = {name: res for name, res in outputs.items() if res and str(res.get("status", "")).startswith("Completed")}
-        if completed:
-            rows, per_model_remarks = [], {}
+    for name, result in outputs.items():
+        if not result:
+            continue
+        with st.expander(f"{name} · {result.get('status', '')}", expanded=False):
+            st.markdown(result.get("text", ""))
+
+    st.markdown("---")
+    st.markdown("#### Structured picks per model")
+    rows = []
+    consensus_map = {}
+    for name, res in outputs.items():
+        for p in res.get("picks", []):
+            rows.append({
+                "Model": name,
+                "Rank": p["rank"],
+                "Symbol": p["symbol"],
+                "Confidence": p["confidence"],
+                "Confidence weight": p["confidence_weight"],
+                "Rationale": p["rationale"],
+                "Key risk": p["key_risk"],
+            })
+            consensus_map.setdefault(p["symbol"], []).append(name)
+
+    if rows:
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    else:
+        st.info("No structured picks parsed. Check raw model answers above.")
+
+    st.markdown("#### Consensus ranking (weighted by rank + confidence)")
+    if consensus_map:
+        score_rows = []
+        for sym, models in consensus_map.items():
+            weights = []
+            for name in models:
+                for p in outputs[name].get("picks", []):
+                    if p["symbol"] == sym:
+                        weights.append(p["confidence_weight"] / max(p["rank"], 1))
+            weighted_score = sum(weights) / len(weights) * len(models) if weights else 0
+            score_rows.append({
+                "Symbol": sym,
+                "Models choosing": len(models),
+                "Models": ", ".join(models),
+                "Weighted consensus score": round(weighted_score, 2),
+            })
+        df_cons = pd.DataFrame(score_rows).sort_values("Weighted consensus score", ascending=False)
+        st.dataframe(df_cons, use_container_width=True, hide_index=True)
+    else:
+        st.info("No consensus data available.")
+
+    if st.button("Save all model picks to Supabase", key="save_ai_picks_button", use_container_width=True):
+        completed = {
+            name: res for name, res in outputs.items()
+            if res and str(res.get("status", "")).startswith("Completed")
+        }
+        if not completed:
+            st.warning("No completed model outputs to save.")
+        else:
+            run_id = db.save_ai_run(
+                models=",".join(completed.keys()),
+                rows_sent=35,
+                note="Upgraded structured multi-model comparison",
+            )
+            pred_rows = []
             for name, res in completed.items():
-                picks = _parse_model_picks(res.get("text", ""), known_symbols)
-                per_model_remarks[name] = {}
-                for rank_idx, sym in enumerate(picks, start=1):
-                    remark = _extract_remark(res.get("text", ""), sym)
-                    per_model_remarks[name][sym] = remark
-                    rows.append({"Model": name, "Rank": rank_idx, "Symbol": sym, "Remark": remark})
-            if rows:
-                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-
-            if st.button("Save all model picks to Supabase", key="save_ai_picks_button", use_container_width=True):
-                run_id = db.save_ai_run(models=",".join(completed.keys()), rows_sent=min(40, len(ranking_df)), note="Multi-model comparison")
-                pred_rows = []
-                for name, res in completed.items():
-                    picks = _parse_model_picks(res.get("text", ""), known_symbols)
-                    for idx, sym in enumerate(picks, start=1):
-                        pred_rows.append({"model": name, "rank": idx, "symbol": sym, "remark": per_model_remarks.get(name, {}).get(sym, "")})
-                if pred_rows:
-                    today_str = today_dhaka().isoformat()
-                    n = db.save_ai_predictions(today_str, pred_rows, run_id=run_id)
-                    st.success(f"Saved {n} picks for {today_str}.")
+                for p in res.get("picks", []):
+                    pred_rows.append({
+                        "model": name,
+                        "rank": p["rank"],
+                        "symbol": p["symbol"],
+                        "remark": f"{p['rationale']} | Risk: {p['key_risk']} | Conf: {p['confidence']}",
+                    })
+            if pred_rows:
+                today_str = today_dhaka().isoformat()
+                n = db.save_ai_predictions(today_str, pred_rows, run_id=run_id)
+                st.success(f"Saved {n} structured picks for {today_str}.")
+            else:
+                st.info("No structured picks to save.")
 
 
 render_five_model_comparison()
-
 # ============================================================
 # PRIVATE AI RESEARCH DESK  (Upgraded - DSE Investment Genius)
 # ============================================================
