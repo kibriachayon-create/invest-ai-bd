@@ -20,7 +20,6 @@ else:
 
 @st.cache_data(ttl=60, show_spinner=False)
 def load_symbols_and_prices():
-    """Fetch live DSE symbols/prices directly, so Portfolio works even if Dashboard wasn't opened."""
     frames = []
     for fn in (get_current_trade_data, get_last_trade_price_data):
         try:
@@ -29,9 +28,14 @@ def load_symbols_and_prices():
                 df = df.copy()
                 df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
                 sym_col = next((c for c in df.columns if "symbol" in c or "code" in c), None)
-                ltp_col = next((c for c in df.columns if c in ("ltp", "close", "price", "last_trade_price")), None)
+                ltp_col = next(
+                    (c for c in df.columns if c in ("ltp", "close", "price", "last_trade_price")),
+                    None,
+                )
                 if sym_col and ltp_col:
-                    sub = df[[sym_col, ltp_col]].rename(columns={sym_col: "symbol", ltp_col: "ltp"})
+                    sub = df[[sym_col, ltp_col]].rename(
+                        columns={sym_col: "symbol", ltp_col: "ltp"}
+                    )
                     frames.append(sub)
         except Exception:
             pass
@@ -45,7 +49,6 @@ def load_symbols_and_prices():
     return dict(zip(merged["symbol"], merged["ltp"]))
 
 
-# Use prices from main app if present; otherwise fetch directly
 price_lookup = st.session_state.get("price_lookup") or {}
 if not price_lookup:
     with st.spinner("Loading live DSE prices..."):
@@ -55,10 +58,10 @@ if not price_lookup:
 st.subheader("Add transaction")
 
 c1, c2, c3, c4 = st.columns(4)
+
 with c1:
     available_symbols = sorted(price_lookup.keys())
     if available_symbols:
-        # Searchable dropdown: click and type 'GP' to filter
         symbol = st.selectbox(
             "DSE symbol (type to search)",
             available_symbols,
@@ -71,11 +74,13 @@ with c1:
 
 with c2:
     side = st.selectbox("Action", ["BUY", "SELL"])
+
 with c3:
     qty = st.number_input("Quantity", min_value=1, value=1, step=1)
+
 with c4:
     default_price = float(price_lookup.get(symbol, 0.0)) if symbol else 0.0
-        price = st.number_input(
+    price = st.number_input(
         "Price (BDT)",
         min_value=0.0,
         value=round(default_price, 2),
@@ -100,6 +105,7 @@ if st.button("Save transaction", type="primary"):
 summary = db.portfolio_summary(price_lookup)
 
 st.subheader("Holdings (from database)")
+
 if summary["rows"]:
     st.dataframe(pd.DataFrame(summary["rows"]), use_container_width=True, hide_index=True)
 
@@ -108,7 +114,9 @@ if summary["rows"]:
     k2.metric("Market value", f"{summary['total_market_value']:,.2f}")
     k3.metric(
         "Unrealized P/L",
-        f"{summary['total_unrealized_pl']:,.2f}" if summary["total_unrealized_pl"] is not None else "—",
+        f"{summary['total_unrealized_pl']:,.2f}"
+        if summary["total_unrealized_pl"] is not None
+        else "—",
     )
     k4.metric("Realized P/L", f"{summary['total_realized_pl']:,.2f}")
 
@@ -121,11 +129,13 @@ else:
 curve = db.equity_curve()
 if len(curve) >= 2:
     st.subheader("Equity curve")
-    fig = go.Figure(go.Scatter(
-        x=[c["snap_date"] for c in curve],
-        y=[c["market_value"] for c in curve],
-        mode="lines+markers",
-    ))
+    fig = go.Figure(
+        go.Scatter(
+            x=[c["snap_date"] for c in curve],
+            y=[c["market_value"] for c in curve],
+            mode="lines+markers",
+        )
+    )
     fig.update_layout(yaxis_title="Market value", xaxis_title="Date")
     st.plotly_chart(fig, use_container_width=True)
 
