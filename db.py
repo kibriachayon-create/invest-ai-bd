@@ -1,8 +1,9 @@
 # db.py
 import os
+import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from typing import Optional
 
 try:
@@ -23,6 +24,12 @@ def _secret(name, default=""):
 DATABASE_URL = str(_secret("DATABASE_URL", "")).strip()
 IS_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 DB_PATH = os.getenv("INVEST_DB_PATH", "invest_ai.db")
+
+
+def _json_default(o):
+    if isinstance(o, (datetime, date)):
+        return o.isoformat()
+    return str(o)
 
 
 class _Cursor:
@@ -136,6 +143,23 @@ def init_db():
             rows_sent INTEGER,
             note TEXT
         )""",
+        """CREATE TABLE IF NOT EXISTS technical_ranking_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_at TEXT NOT NULL,
+            ranking_method TEXT,
+            selected_count INTEGER,
+            successful_count INTEGER,
+            diagnostics_json TEXT,
+            diagnostic_rows_json TEXT,
+            ranking_json TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS ownership_scan_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_at TEXT NOT NULL,
+            company_count INTEGER,
+            rows_count INTEGER,
+            results_json TEXT
+        )""",
     ]
 
     pg_ddl = [
@@ -183,12 +207,31 @@ def init_db():
             rows_sent INTEGER,
             note TEXT
         )""",
+        """CREATE TABLE IF NOT EXISTS technical_ranking_runs (
+            id SERIAL PRIMARY KEY,
+            run_at TEXT NOT NULL,
+            ranking_method TEXT,
+            selected_count INTEGER,
+            successful_count INTEGER,
+            diagnostics_json TEXT,
+            diagnostic_rows_json TEXT,
+            ranking_json TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS ownership_scan_runs (
+            id SERIAL PRIMARY KEY,
+            run_at TEXT NOT NULL,
+            company_count INTEGER,
+            rows_count INTEGER,
+            results_json TEXT
+        )""",
     ]
 
     with get_conn() as conn:
         for stmt in (pg_ddl if IS_POSTGRES else sqlite_ddl):
             conn.execute(stmt)
 
+
+# ---------- transactions ----------
 
 def add_transaction(symbol, side, trade_date, price, quantity, fees=0.0, note=""):
     sql = """INSERT INTO transactions
@@ -222,6 +265,8 @@ def delete_transaction(tx_id: int):
         conn.execute("DELETE FROM transactions WHERE id=?", (tx_id,))
 
 
+# ---------- watchlist ----------
+
 def add_watch(symbol, target_price=None, reason=""):
     with get_conn() as conn:
         conn.execute(
@@ -241,11 +286,12 @@ def remove_watch(symbol: str):
 
 def list_watch():
     with get_conn() as conn:
-        rows = conn.execute(
+        return conn.execute(
             "SELECT * FROM watchlist ORDER BY added_date DESC"
         ).fetchall()
-        return rows
 
+
+# ---------- holdings / portfolio ----------
 
 def compute_holdings():
     txs = list_transactions()
@@ -332,11 +378,12 @@ def save_snapshot(summary: dict):
 
 def equity_curve():
     with get_conn() as conn:
-        rows = conn.execute(
+        return conn.execute(
             "SELECT snap_date, market_value FROM snapshots ORDER BY snap_date"
         ).fetchall()
-        return rows
 
+
+# ---------- AI predictions / runs ----------
 
 def save_ai_run(models="", rows_sent=0, note=""):
     with get_conn() as conn:
@@ -408,4 +455,134 @@ def list_ai_runs():
     with get_conn() as conn:
         return conn.execute(
             "SELECT * FROM ai_runs ORDER BY run_at DESC"
+        ).fetchall()
+
+
+# ---------- technical ranking runs (new) ----------
+
+def save_technical_ranking_run(
+    run_at,
+    ranking_method,
+    selected_count,
+    successful_count,
+    diagnostics,
+    diagnostic_rows,
+    ranking_df,
+):
+    ranking_json = "[]"
+    try:
+        if ranking_df is not None and getattr(ranking_df, "empty", True) is False:
+            ranking_json = ranking_df.to_json(
+                orient="records", date_format="iso", default_handler=str
+            )
+    except Exception:
+        ranking_json = "[]"
+    diagnostics_json = json.dumps(
+        diagnostics or {}, default=_json_default, ensure_ascii=False
+    )
+    diag_rows_json = json.dumps(
+        diagnostic_rows or [], default=_json_default, ensure_ascii=False
+    )
+    params = (
+        run_at,
+        ranking_method,
+        int(selected_count or 0),
+        int(successful_count or 0),
+        diagnostics_json,
+        diag_rows_json,
+        ranking_json,
+    )
+    with get_conn() as conn:
+        if IS_POSTGRES:
+            row = conn.execute(
+                """INSERT INTO technical_ranking_runs
+                   (run_at, ranking_method, selected_count, successful_count,
+                    diagnostics_json, diagnostic_rows_json, ranking_json)
+                   VALUES (?,?,?,?,?,?,?) RETURNING id""",
+                params,
+            ).fetchone()
+            return row["id"] if row else None
+        cur = conn.execute(
+            """INSERT INTO technical_ranking_runs
+               (run_at, ranking_method, selected_count, successful_count,
+                diagnostics_json, diagnostic_rows_json, ranking_json)
+               VALUES (?,?,?,?,?,?,?)""",
+            params,
+        )
+        return cur.lastrowid
+
+
+def get_latest_technical_ranking_run():
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM technical_ranking_runs ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+
+
+def get_technical_ranking_run_by_id(run_id):
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM technical_ranking_runs WHERE id=?", (run_id,)
+        ).fetchone()
+
+
+def list_technical_ranking_runs(limit=15):
+    with get_conn() as conn:
+        return conn.execute(
+            f"""SELECT id, run_at, ranking_method, selected_count, successful_count
+                FROM technical_ranking_runs
+                ORDER BY id DESC LIMIT {int(limit)}"""
+        ).fetchall()
+
+
+# ---------- ownership scan runs (new) ----------
+
+def save_ownership_scan_run(run_at, company_count, rows_count, ownership_df):
+    results_json = "[]"
+    try:
+        if ownership_df is not None and getattr(ownership_df, "empty", True) is False:
+            results_json = ownership_df.to_json(
+                orient="records", date_format="iso", default_handler=str
+            )
+    except Exception:
+        results_json = "[]"
+    params = (run_at, int(company_count or 0), int(rows_count or 0), results_json)
+    with get_conn() as conn:
+        if IS_POSTGRES:
+            row = conn.execute(
+                """INSERT INTO ownership_scan_runs
+                   (run_at, company_count, rows_count, results_json)
+                   VALUES (?,?,?,?) RETURNING id""",
+                params,
+            ).fetchone()
+            return row["id"] if row else None
+        cur = conn.execute(
+            """INSERT INTO ownership_scan_runs
+               (run_at, company_count, rows_count, results_json)
+               VALUES (?,?,?,?)""",
+            params,
+        )
+        return cur.lastrowid
+
+
+def get_latest_ownership_scan_run():
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM ownership_scan_runs ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+
+
+def get_ownership_scan_run_by_id(run_id):
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM ownership_scan_runs WHERE id=?", (run_id,)
+        ).fetchone()
+
+
+def list_ownership_scan_runs(limit=15):
+    with get_conn() as conn:
+        return conn.execute(
+            f"""SELECT id, run_at, company_count, rows_count
+                FROM ownership_scan_runs
+                ORDER BY id DESC LIMIT {int(limit)}"""
         ).fetchall()
