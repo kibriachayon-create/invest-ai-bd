@@ -10,7 +10,7 @@ def _to_num(series):
             .str.replace(",", "", regex=False)
             .str.replace("%", "", regex=False)
             .str.strip()
-            .replace({"": np.nan, "None": np.nan, "nan": np.nan, "-": np.nan})
+            .replace({"": np.nan, "None": np.nan, "nan": np.nan, "-": np.nan, "—": np.nan})
         )
         return pd.to_numeric(cleaned, errors="coerce")
     return pd.to_numeric(pd.Series(series), errors="coerce")
@@ -42,30 +42,38 @@ def _iter_detail_tables(value, prefix="Company data"):
             return
 
 
+CAT_TOKENS = {
+    "director": ["director", "sponsor"],
+    "govt": ["govt", "government"],
+    "institute": ["institute", "institution"],
+    "foreign": ["foreign"],
+    "public": ["public", "general"],
+}
+
+
+def _classify_category(text):
+    s = str(text).lower()
+    for key, tokens in CAT_TOKENS.items():
+        if any(t in s for t in tokens):
+            return key
+    return None
+
+
 def extract_shareholding_changes(frame):
+    """Supports both wide format (category columns + date rows) and long format."""
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         return None
 
-    cat_tokens = {
-        "director": ["director", "sponsor"],
-        "govt": ["govt", "government"],
-        "institute": ["institute", "institution"],
-        "foreign": ["foreign"],
-        "public": ["public", "general"],
-    }
-
+    # Try wide format first
     col_map = {}
-    for key, tokens in cat_tokens.items():
+    for key, tokens in CAT_TOKENS.items():
         col = _find_col(frame.columns, tokens)
         if col is not None:
             col_map[key] = col
 
-    if not col_map:
-        return None
-
     date_col = None
     for c in frame.columns:
-        if "date" in str(c).lower():
+        if "date" in str(c).lower() or "period" in str(c).lower():
             date_col = c
             break
     if date_col is None and isinstance(frame.index, pd.DatetimeIndex):
@@ -77,42 +85,51 @@ def extract_shareholding_changes(frame):
             if parsed.notna().sum() >= 2:
                 date_col = c
                 break
-    if date_col is None:
-        return None
 
-    df = frame.copy()
-    df[date_col] = pd.to_datetime(df[date_col], errors="coerce", dayfirst=True)
-    df = df.dropna(subset=[date_col]).sort_values(date_col)
-    if len(df) < 2:
-        return None
+    if col_map and date_col is not None:
+        df = frame.copy()
+        df[date_col] = pd.to_datetime(df[date_col], errors="coerce", dayfirst=True)
+        df = df.dropna(subset=[date_col]).sort_values(date_col)
+        if len(df) >= 2:
+            latest, prev = df.iloc[-1], df.iloc[-2]
+            result = {
+                "latest_date": latest[date_col],
+                "prev_date": prev[date_col],
+                "changes": {},
+                "latest_values": {},
+            }
+            for key, col in col_map.items():
+                lv = _to_num(pd.Series([latest[col]])).iloc[0]
+                pv = _to_num(pd.Series([prev[col]])).iloc[0]
+                if pd.notna(lv) and pd.notna(pv):
+                    result["changes"][key] = float(lv - pv)
+                    result["latest_values"][key] = float(lv)
+            if result["changes"]:
+                return result
 
-    latest = df.iloc[-1]
-    prev = df.iloc[-2]
+    # Try long format: category column + latest/previous value columns
+    cat_col = _find_col(frame.columns, ["category", "holder", "shareholding", "type", "group"])
+    latest_col = _find_col(frame.columns, ["latest", "current", "present", "recent"])
+    prev_col = _find_col(frame.columns, ["previous", "prev", "prior", "earlier"])
 
-    result = {
-        "latest_date": latest[date_col],
-        "prev_date": prev[date_col],
-        "changes": {},
-        "latest_values": {},
-    }
+    if cat_col and latest_col and prev_col:
+        result = {"latest_date": "Latest period", "prev_date": "Previous period", "changes": {}, "latest_values": {}}
+        for _, r in frame.iterrows():
+            key = _classify_category(r[cat_col])
+            if not key:
+                continue
+            lv = _to_num(pd.Series([r[latest_col]])).iloc[0]
+            pv = _to_num(pd.Series([r[prev_col]])).iloc[0]
+            if pd.notna(lv) and pd.notna(pv):
+                result["changes"][key] = float(lv - pv)
+                result["latest_values"][key] = float(lv)
+        if result["changes"]:
+            return result
 
-    for key, col in col_map.items():
-        latest_val = _to_num(pd.Series([latest[col]])).iloc[0]
-        prev_val = _to_num(pd.Series([prev[col]])).iloc[0]
-        if pd.notna(latest_val) and pd.notna(prev_val):
-            result["changes"][key] = float(latest_val - prev_val)
-            result["latest_values"][key] = float(latest_val)
-
-    if not result["changes"]:
-        return None
-    return result
+    return None
 
 
 def find_shareholding_changes(details):
-    """
-    Walk all DataFrames inside the company-details dict and return the first
-    valid shareholding change result.
-    """
     for _name, frame in _iter_detail_tables(details):
         res = extract_shareholding_changes(frame)
         if res:
