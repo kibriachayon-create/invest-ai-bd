@@ -10,7 +10,7 @@ db.init_db()
 
 st.set_page_config(page_title="Portfolio", layout="wide")
 st.title("💼 Portfolio")
-
+st.write("Connected to Postgres:", db.IS_POSTGRES)
 price_lookup = st.session_state.get("price_lookup", {})
 
 st.subheader("Add transaction")
