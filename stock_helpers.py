@@ -630,7 +630,6 @@ def render_sector_heatmap(prices_df, sector_map=None):
 
     df = prices_df.copy()
 
-    # Ensure required numeric columns exist as Series
     for col in ["ltp", "ycp", "change", "value", "volume"]:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce")
@@ -641,14 +640,12 @@ def render_sector_heatmap(prices_df, sector_map=None):
     df["ycp_num"] = df["ycp"]
     df["change_num"] = df["change"]
 
-    # Safe change_pct calculation without chained .notna() on possibly scalar columns
     valid_ycp = df["ycp_num"].notna() & (df["ycp_num"] > 0)
     change_pct = df["change_num"].copy()
     if valid_ycp.any():
         change_pct = change_pct.where(~valid_ycp, (df["change_num"] / df["ycp_num"] * 100))
     df["change_pct"] = pd.to_numeric(change_pct, errors="coerce").fillna(0.0)
 
-    # Value fallback: ltp * volume when value is 0 or missing
     df["value_num"] = df["value"].fillna(0.0)
     vol_fallback = df["volume"].fillna(0.0) * df["ltp_num"].fillna(0.0)
     df["value_num"] = df["value_num"].where(df["value_num"] > 0, vol_fallback)
@@ -687,6 +684,7 @@ def render_sector_heatmap(prices_df, sector_map=None):
     )
     fig.update_traces(textfont=dict(size=11, color="#ffffff"), marker=dict(line=dict(width=1, color="#000000")))
     st.plotly_chart(fig, use_container_width=True)
+
 
 def render_sector_stacked_bars(prices_df, sector_map=None, category_map=None):
     df = prices_df.copy()
