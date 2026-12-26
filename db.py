@@ -568,3 +568,89 @@ def latest_ownership_scan_date():
             "SELECT scan_date FROM ownership_scans ORDER BY scan_date DESC LIMIT 1"
         ).fetchone()
         return row["scan_date"] if row else None
+        def save_ownership_scan(scan_date, rows):
+    if not rows:
+        return 0
+    with get_conn() as conn:
+        conn.execute("DELETE FROM ownership_scans WHERE scan_date=?", (scan_date,))
+        for r in rows:
+            params = (
+                scan_date,
+                str(r.get("Symbol", "")).upper(),
+                str(r.get("Latest date", "")),
+                str(r.get("Previous date", "")),
+                r.get("Director change"),
+                r.get("Govt change"),
+                r.get("Institute change"),
+                r.get("Foreign change"),
+                r.get("Public change"),
+                r.get("Director latest %"),
+                r.get("Govt latest %"),
+                r.get("Institute latest %"),
+                r.get("Foreign latest %"),
+                r.get("Public latest %"),
+                str(r.get("Positive core categories", "")),
+                int(r.get("Core positive count", 0) or 0),
+                int(r.get("Rank", 0) or 0),
+            )
+            if IS_POSTGRES:
+                conn.execute(
+                    """INSERT INTO ownership_scans
+                       (scan_date, symbol, latest_date, previous_date,
+                        director_change, govt_change, institute_change,
+                        foreign_change, public_change,
+                        director_latest_pct, govt_latest_pct, institute_latest_pct,
+                        foreign_latest_pct, public_latest_pct,
+                        positive_core, core_positive_count, rank)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT (scan_date, symbol) DO UPDATE SET
+                         latest_date=excluded.latest_date,
+                         previous_date=excluded.previous_date,
+                         director_change=excluded.director_change,
+                         govt_change=excluded.govt_change,
+                         institute_change=excluded.institute_change,
+                         foreign_change=excluded.foreign_change,
+                         public_change=excluded.public_change,
+                         director_latest_pct=excluded.director_latest_pct,
+                         govt_latest_pct=excluded.govt_latest_pct,
+                         institute_latest_pct=excluded.institute_latest_pct,
+                         foreign_latest_pct=excluded.foreign_latest_pct,
+                         public_latest_pct=excluded.public_latest_pct,
+                         positive_core=excluded.positive_core,
+                         core_positive_count=excluded.core_positive_count,
+                         rank=excluded.rank""",
+                    params,
+                )
+            else:
+                conn.execute(
+                    """INSERT OR REPLACE INTO ownership_scans
+                       (scan_date, symbol, latest_date, previous_date,
+                        director_change, govt_change, institute_change,
+                        foreign_change, public_change,
+                        director_latest_pct, govt_latest_pct, institute_latest_pct,
+                        foreign_latest_pct, public_latest_pct,
+                        positive_core, core_positive_count, rank)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    params,
+                )
+    return len(rows)
+
+def list_ownership_scans(scan_date=None):
+    with get_conn() as conn:
+        if scan_date:
+            rows = conn.execute(
+                "SELECT * FROM ownership_scans WHERE scan_date=? ORDER BY rank",
+                (scan_date,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM ownership_scans ORDER BY scan_date DESC, rank"
+            ).fetchall()
+        return rows
+
+def latest_ownership_scan_date():
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT scan_date FROM ownership_scans ORDER BY scan_date DESC LIMIT 1"
+        ).fetchone()
+        return row["scan_date"] if row else None
