@@ -1,7 +1,8 @@
-streamlit>=1.40.0
-pandas>=2.1.0
-numpy>=1.26.0
-ta>=0.11.0
-plotly>=5.20.0
-bdshare
-groq>=0.11.0
+streamlit>=1.40,<2.0
+bdshare>=0.1.6
+pandas>=2.0
+numpy>=1.26
+plotly>=5.20
+ta>=0.11
+requests>=2.31
+groq>=0.11
