@@ -1,19 +1,25 @@
-# INVEST-AI BD v4.0.0
+# INVEST-AI BD v4.1.0
 
 ## Deploy
-1. Back up your current GitHub repository.
-2. Replace `app.py` and `requirements.txt` with these files.
-3. Commit and push. Streamlit Cloud will redeploy automatically.
-4. Keep the existing Streamlit secrets; never put keys in source code.
+1. Back up the current GitHub repository.
+2. Extract this ZIP and copy `app.py` and `requirements.txt` into the repository root, replacing the old files.
+3. Commit and push; Streamlit Cloud will redeploy.
+4. Keep existing Streamlit Secrets; never put API keys in source code.
 
-## Existing required secrets
+## Included
+- Full eligible current-feed DSE universe technical ranking (not capped at 100); display limit affects only visible rows.
+- Stock explorer with all scalar and tabular company details returned by BDShare, plus latest P/E data where available.
+- On-demand DSE-wide ownership movement scan. It ranks only explicit provider-returned change fields for director, government, institutional and foreign holdings; public holding is displayed when present. Missing or single-period data is not converted into a change.
+- Five-model AI comparison (ChatGPT/OpenAI, Claude/Anthropic, Grok/xAI, DeepSeek and Gemini) when corresponding keys are configured.
+- Private Groq AI assistant, dark/light appearance, responsive layout, CSV exports, diagnostics and session watchlist.
+
+## Secrets
+Required for private Groq assistant:
 ```toml
 GROQ_API_KEY = "your-existing-groq-key"
 AI_ASSISTANT_PASSWORD = "your-private-password"
 ```
-
-## Optional five-model comparison secrets
-Add only the providers you have API access to:
+Optional provider keys:
 ```toml
 OPENAI_API_KEY = "..."
 ANTHROPIC_API_KEY = "..."
@@ -21,18 +27,17 @@ XAI_API_KEY = "..."
 DEEPSEEK_API_KEY = "..."
 GEMINI_API_KEY = "..."
 ```
-Optional model overrides: `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL`, `GEMINI_MODEL`. Defaults are defined in `app.py`; model availability can change by provider.
+Optional model overrides: `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL`, `GEMINI_MODEL`.
 
-## Important behaviour
-- Ranking analysis covers every eligible current-feed DSE symbol returned by BDShare (not capped at 100). The display selector only limits visible rows; CSV export contains the full ranking.
-- Mutual funds are excluded by default. Fallback prices are excluded from ranking.
-- Historical data is cached for six hours; current market feeds for one minute. Refresh clears the cache.
-- Full-universe historical analysis can take several minutes and depends on BDShare availability/rate limits.
-- Five-model comparison is optional and sends a compact stock-data snapshot to configured AI providers only after you press the button. Provider charges/limits may apply.
-- Light/dark appearance is selectable in the sidebar.
-- Watchlist is session-only (not persistent storage).
+## Important data limitations
+- Ownership movement ranking requires explicit comparable change fields in BDShare company-detail responses. If the source returns only a single-period ownership snapshot or no ownership data, the scanner reports that no valid ranking can be produced.
+- Fundamental fields vary by company and by source availability; the explorer displays what BDShare actually returns and does not manufacture missing ratios.
+- Full-universe historical analysis and ownership scanning can take several minutes and depend on BDShare availability/rate limits. Ownership scan is on-demand and cached company details may be reused.
+- Fallback prices are excluded from technical ranking. BDShare current-feed retrieval time is not necessarily the exchange trade timestamp.
+- Five-model comparison is opt-in; only configured providers are called after the user presses the button. API limits or charges may apply.
+- Watchlist is session-only.
 
 ## Run locally
 `pip install -r requirements.txt` then `streamlit run app.py`.
 
-Educational research only. Historical indicators are backward-looking, and outputs are not buy/sell instructions or guarantees.
+Educational research only. Historical indicators are backward-looking, not forecasts or buy/sell instructions.

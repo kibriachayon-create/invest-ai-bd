@@ -25,7 +25,7 @@ def now_dhaka():
     """Return the current timezone-aware Bangladesh local time."""
     return datetime.now(DHAKA)
 
-APP_VERSION = "4.0.0"
+APP_VERSION = "4.1.0"
 # Full-universe analysis; display pagination is separate from analysis coverage.
 HISTORY_DAYS = 550
 DEFAULT_RANKING_LIMIT = 50
@@ -458,6 +458,60 @@ def rule_based_comment(row):
     if pd.notna(row.get("SMA50")):
         notes.append("Price is above SMA50." if row["close"] > row["SMA50"] else "Price is below SMA50.")
     return " ".join(notes) if notes else "Not enough indicator values for commentary."
+
+
+# -------------------- Fundamentals & ownership helpers --------------------
+
+def iter_detail_tables(value, prefix="Company data"):
+    """Yield source-returned tabular company-detail sections without inventing fields."""
+    if isinstance(value, pd.DataFrame):
+        if not value.empty:
+            yield prefix, value.copy()
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            yield from iter_detail_tables(child, f"{prefix} · {str(key).replace('_', ' ').title()}")
+    elif isinstance(value, (list, tuple)) and value:
+        try:
+            frame = pd.DataFrame(value)
+            if not frame.empty:
+                yield prefix, frame
+        except Exception:
+            return
+
+
+def ownership_change_columns(frame):
+    """Find only explicitly supplied ownership-change columns."""
+    aliases = {
+        "Director": ("director", "sponsor", "director_sponsor"),
+        "Government": ("government", "govt", "gov"),
+        "Institution": ("institution", "institutional", "institute"),
+        "Foreign": ("foreign",),
+        "Public": ("public",),
+    }
+    found = {}
+    for col in frame.columns:
+        name = re.sub(r"[^a-z0-9]+", "_", str(col).lower()).strip("_")
+        if not any(token in name for token in ("change", "delta", "diff", "movement", "increase")):
+            continue
+        for label, tokens in aliases.items():
+            if any(token in name for token in tokens):
+                found[label] = col
+    return found
+
+
+def extract_scalar_details(value):
+    """Flatten scalar company fundamentals returned by BDShare."""
+    rows = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(item, (dict, list, tuple, pd.DataFrame)):
+                rows.append({"Field": str(key).replace("_", " ").title(), "Source value": item})
+            else:
+                rows.extend(extract_scalar_details(item))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            rows.extend(extract_scalar_details(item))
+    return rows
 
 
 # ---------------------- BDShare integration ----------------------
@@ -919,7 +973,7 @@ if selected_symbol:
     else:
         st.info("No usable historical data for this symbol.")
 
-    # Company fundamentals are displayed only when the source returns them.
+    # Company fundamentals: display all scalar and tabular fields actually returned by BDShare.
     with st.expander("Company profile and fundamentals", expanded=False):
         pe_df, pe_error = load_pe_data()
         pe_norm = normalize_columns(pe_df)
@@ -941,24 +995,79 @@ if selected_symbol:
         if details_error:
             st.caption(f"Company details unavailable: {details_error}")
         elif details is not None:
-            if isinstance(details, dict):
-                # Avoid dumping huge nested tables; present scalar fields and tabular sections separately.
-                scalars = {k: v for k, v in details.items() if not isinstance(v, (pd.DataFrame, list, dict))}
-                if scalars:
-                    st.json(scalars)
-                for key, value in details.items():
-                    if isinstance(value, pd.DataFrame) and not value.empty:
-                        st.write(str(key).replace("_", " ").title())
-                        st.dataframe(value, use_container_width=True, hide_index=True)
-                    elif isinstance(value, list) and value:
-                        st.write(str(key).replace("_", " ").title())
-                        st.write(value[:20])
-            else:
-                st.write(details)
+            scalar_rows = extract_scalar_details(details)
+            if scalar_rows:
+                st.write("Company profile & reported fundamentals")
+                st.dataframe(pd.DataFrame(scalar_rows), use_container_width=True, hide_index=True)
+            detail_tables = list(iter_detail_tables(details))
+            for section_name, section_df in detail_tables:
+                st.write(section_name)
+                st.dataframe(section_df, use_container_width=True, hide_index=True)
+            if not scalar_rows and not detail_tables:
+                st.info("The provider returned company details, but no displayable scalar or tabular fields were recognised.")
+
+            ownership_tables = [(name, frame, ownership_change_columns(frame))
+                                for name, frame in detail_tables]
+            ownership_tables = [(name, frame, cols) for name, frame, cols in ownership_tables if cols]
+            with st.expander("Shareholding / ownership changes", expanded=False):
+                if ownership_tables:
+                    for section_name, frame, cols in ownership_tables:
+                        st.write(section_name)
+                        st.dataframe(frame, use_container_width=True, hide_index=True)
+                        st.caption("Change fields below are displayed exactly as returned by the source; positive director, government, institutional and foreign changes are highlighted for research, not treated as a standalone buy signal.")
+                else:
+                    st.info("No explicit ownership-change fields were returned for this company. The app will not infer changes from a single-period shareholding snapshot.")
+
+# ---------------------- Ownership change universe scan ----------------------
+st.divider()
+st.subheader("04 · Shareholding movement scanner")
+st.caption("Optional on-demand scan of company details across the eligible DSE universe. Rankings are produced only when BDShare returns explicit ownership-change fields; missing data is never treated as zero.")
+if st.button("Scan DSE universe for reported ownership changes", key="ownership_scan_button", use_container_width=True):
+    ownership_rows = []
+    ownership_progress = st.progress(0.0)
+    ownership_status = st.empty()
+    for idx, symbol in enumerate(selected_symbols):
+        ownership_status.write(f"Checking company disclosures: {symbol} ({idx + 1}/{len(selected_symbols)})")
+        raw_details, detail_error = load_company_details(symbol)
+        if raw_details is not None and not detail_error:
+            for section_name, frame in iter_detail_tables(raw_details):
+                change_cols = ownership_change_columns(frame)
+                if not change_cols:
+                    continue
+                row = {"Symbol": symbol, "Source section": section_name}
+                positive_core = 0
+                core_available = 0
+                for category in ["Director", "Government", "Institution", "Foreign", "Public"]:
+                    col = change_cols.get(category)
+                    if col is not None:
+                        vals = to_number(frame[col]).dropna()
+                        if not vals.empty:
+                            value = float(vals.iloc[-1])
+                            row[f"{category} change"] = value
+                            if category in ["Director", "Government", "Institution", "Foreign"]:
+                                core_available += 1
+                                positive_core += int(value > 0)
+                if core_available:
+                    row["Positive core categories"] = f"{positive_core}/{core_available}"
+                    row["Core positive count"] = positive_core
+                    ownership_rows.append(row)
+        ownership_progress.progress((idx + 1) / max(len(selected_symbols), 1))
+    ownership_status.empty()
+    ownership_progress.empty()
+    if ownership_rows:
+        ownership_df = pd.DataFrame(ownership_rows)
+        ownership_df = ownership_df.sort_values(["Core positive count", "Symbol"], ascending=[False, True])
+        ownership_df.insert(0, "Rank", np.arange(1, len(ownership_df) + 1))
+        st.success(f"Found explicit ownership-change data in {ownership_df['Symbol'].nunique()} companies / {len(ownership_df)} source sections.")
+        st.dataframe(ownership_df.drop(columns=["Core positive count"]), use_container_width=True, hide_index=True)
+        st.download_button("Download ownership movement scan CSV", ownership_df.to_csv(index=False).encode("utf-8-sig"), file_name=f"invest_ai_bd_ownership_changes_{now_dhaka().date().isoformat()}.csv", mime="text/csv")
+    else:
+        st.warning("No explicit ownership-change fields were found in the company-detail responses. Check DSE disclosures or add a verified ownership-history data source before ranking shareholding changes.")
 
 # --------------------------- Market movers ---------------------------
 
-st.subheader("04  ·  Live market watch")
+
+st.subheader("05  ·  Live market watch")
 watch_cols = [c for c in ["symbol", "ltp", "change", "trade", "value", "volume", "price_source"] if c in valid_prices.columns]
 if watch_cols:
     movers = valid_prices.copy()
@@ -979,7 +1088,7 @@ with st.expander("DSE news and announcements", expanded=False):
 
 # --------------------------- Risk framework ---------------------------
 
-st.subheader("05  ·  Risk & position sizing")
+st.subheader("06  ·  Risk & position sizing")
 st.caption("Illustrative arithmetic only. It does not determine whether a stock is suitable.")
 risk_a, risk_b, risk_c = st.columns(3)
 with risk_a:
@@ -1088,7 +1197,7 @@ def build_ai_market_context():
 
 def render_private_ai_assistant():
     st.divider()
-    st.subheader("06  ·  Private AI research desk")
+    st.subheader("07  ·  Private AI research desk")
     st.caption(
         "Ask questions about the dashboard's ranking, technical indicators and market diagnostics. "
         "The assistant uses the current app data snapshot and does not execute trades."
@@ -1257,7 +1366,7 @@ def _provider_request(provider, api_key, model, prompt):
 
 def render_five_model_comparison():
     st.divider()
-    st.subheader("06 · Five-model AI stock research comparison")
+    st.subheader("08 · Five-model AI stock research comparison")
     st.caption("Each connected model independently reviews the same ranked DSE data and proposes up to five candidates. Model outputs are not verified facts or investment instructions.")
     if ranking.empty:
         st.info("Complete the technical ranking first.")
@@ -1324,7 +1433,7 @@ render_private_ai_assistant()
 
 # ---------------------- Personal watchlist ----------------------
 st.divider()
-st.subheader("07 · Personal watchlist")
+st.subheader("09 · Personal watchlist")
 st.caption("Session-only watchlist: entries are not stored permanently and are cleared when the session resets.")
 if "user_watchlist" not in st.session_state:
     st.session_state.user_watchlist = []
