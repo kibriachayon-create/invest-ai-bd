@@ -14,20 +14,18 @@ import plotly.graph_objects as go
 import streamlit as st
 import ta
 
-# ============================================================
-# INVEST-AI BD | Consolidated DSE research dashboard
-# Data source: BDShare (DSE data). Signals are rule-based,
-# explainable research indicators, NOT guaranteed predictions.
-# ============================================================
+# ---- Portfolio assistant wiring (NEW) ----
+import db
+from ai_context import enrich_prompt
+db.init_db()
+# ------------------------------------------
 
 DHAKA = ZoneInfo("Asia/Dhaka")
 
 def now_dhaka():
-    """Return the current timezone-aware Bangladesh local time."""
     return datetime.now(DHAKA)
 
-APP_VERSION = "4.1.0"
-# Full-universe analysis; display pagination is separate from analysis coverage.
+APP_VERSION = "4.2.0"
 HISTORY_DAYS = 550
 DEFAULT_RANKING_LIMIT = 50
 FRESHNESS_DAYS = 5
@@ -39,7 +37,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# --------------------- Institutional hybrid design system ---------------------
 st.markdown("""
 <style>
 :root {
@@ -91,13 +88,11 @@ st.caption(
     "For research and education; not a buy/sell instruction."
 )
 
-# Apply a consistent premium terminal palette to every Plotly chart.
 px.defaults.template = "plotly_dark"
 
 # ------------------------- Utilities -------------------------
 
 def to_number(series):
-    """Convert numeric-looking values to float; invalid values become NaN."""
     if isinstance(series, pd.Series):
         cleaned = (
             series.astype(str)
@@ -107,9 +102,7 @@ def to_number(series):
             .replace({"": np.nan, "None": np.nan, "nan": np.nan, "-": np.nan})
         )
         return pd.to_numeric(cleaned, errors="coerce")
-    return pd.to_numeric(
-        pd.Series(series), errors="coerce"
-    )
+    return pd.to_numeric(pd.Series(series), errors="coerce")
 
 
 def normalize_columns(df):
@@ -124,7 +117,6 @@ def normalize_columns(df):
 
 
 def safe_call(function_name, *args, **kwargs):
-    """Run one imported BDShare function without crashing the dashboard."""
     fn = BD_FUNCTIONS.get(function_name)
     if fn is None:
         return None, f"BDShare function unavailable: {function_name}"
@@ -196,7 +188,6 @@ def normalize_live_prices(df):
 
 
 def combine_live_feeds(main_df, backup_df):
-    """Combine feeds while clearly labelling fallback prices as unverified."""
     main = normalize_live_prices(main_df)
     backup = normalize_live_prices(backup_df)
 
@@ -240,12 +231,10 @@ def combine_live_feeds(main_df, backup_df):
 
 
 def normalize_history(raw, symbol):
-    """Normalize BDShare historical results with date as column or index."""
     df = as_frame(raw)
     if df.empty:
         return pd.DataFrame()
 
-    # Preserve a meaningful date index before normalizing columns.
     if isinstance(df.index, pd.DatetimeIndex) or str(df.index.name).lower() in {
         "date", "datetime", "trading_date"
     }:
@@ -257,7 +246,6 @@ def normalize_history(raw, symbol):
         if c in df.columns
     ]
     if not date_candidates:
-        # A reset index may have generated an unnamed/index column.
         for c in df.columns:
             if c.startswith("unnamed") or c == "index":
                 parsed = pd.to_datetime(df[c], errors="coerce")
@@ -305,7 +293,6 @@ def normalize_history(raw, symbol):
 
 
 def calculate_technical_indicators(history):
-    """Add moving averages, RSI, MACD, Bollinger bands and volume average."""
     df = history.copy().sort_values("date").reset_index(drop=True)
     if len(df) < 2 or "close" not in df:
         return pd.DataFrame()
@@ -327,7 +314,6 @@ def calculate_technical_indicators(history):
         df["BB_Middle"] = bb.bollinger_mavg()
         df["BB_Lower"] = bb.bollinger_lband()
     except Exception:
-        # Manual fallback keeps basic indicators available if ta API changes.
         delta = close.diff()
         gain = delta.clip(lower=0).rolling(14).mean()
         loss = -delta.clip(upper=0).rolling(14).mean()
@@ -359,7 +345,6 @@ def calculate_technical_indicators(history):
 
 
 def score_stock(technical):
-    """Transparent 0-100 technical score; missing components are not rewarded."""
     if technical is None or technical.empty:
         return None
     row = technical.iloc[-1]
@@ -414,7 +399,7 @@ def score_stock(technical):
     else:
         rating = "Strong Bearish"
 
-    result = {
+    return {
         "score": score,
         "rating": rating,
         "rsi_score": components.get("rsi_score", np.nan),
@@ -436,11 +421,9 @@ def score_stock(technical):
         "return_20d": row.get("Return_20D", np.nan),
         "volatility_20d": row.get("Volatility_20D", np.nan),
     }
-    return result
 
 
 def rule_based_comment(row):
-    """Generate a factual, rule-based explanation; not generative AI."""
     if row is None:
         return "Insufficient technical data."
     notes = []
@@ -461,10 +444,7 @@ def rule_based_comment(row):
     return " ".join(notes) if notes else "Not enough indicator values for commentary."
 
 
-# -------------------- Fundamentals & ownership helpers --------------------
-
 def iter_detail_tables(value, prefix="Company data"):
-    """Yield source-returned tabular company-detail sections without inventing fields."""
     if isinstance(value, pd.DataFrame):
         if not value.empty:
             yield prefix, value.copy()
@@ -481,7 +461,6 @@ def iter_detail_tables(value, prefix="Company data"):
 
 
 def ownership_change_columns(frame):
-    """Find only explicitly supplied ownership-change columns."""
     aliases = {
         "Director": ("director", "sponsor", "director_sponsor"),
         "Government": ("government", "govt", "gov"),
@@ -501,7 +480,6 @@ def ownership_change_columns(frame):
 
 
 def extract_scalar_details(value):
-    """Flatten scalar company fundamentals returned by BDShare."""
     rows = []
     if isinstance(value, dict):
         for key, item in value.items():
@@ -514,8 +492,6 @@ def extract_scalar_details(value):
             rows.extend(extract_scalar_details(item))
     return rows
 
-
-# ---------------------- BDShare integration ----------------------
 
 try:
     import bdshare
@@ -564,10 +540,10 @@ with st.sidebar:
     freshness_days = st.slider("Maximum historical-data age (calendar days)", 1, 15, FRESHNESS_DAYS)
     exclude_mutual_funds = st.checkbox("Exclude mutual funds (symbols ending MF)", value=True)
     run_analysis = st.button(
-    "🔄 Refresh market data and run analysis",
-    type="primary",
-    width="stretch"
-)
+        "🔄 Refresh market data and run analysis",
+        type="primary",
+        use_container_width=True,
+    )
     st.caption("Data is supplied by BDShare/DSE. Check source timestamps and data quality.")
 
 if theme_mode == "Light":
@@ -595,8 +571,6 @@ if not BDSHARE_READY:
     st.code("pip install -r requirements.txt")
     st.stop()
 
-
-# --------------------------- Data loading ---------------------------
 
 @st.cache_data(ttl=60, show_spinner=False)
 def load_live_data():
@@ -656,10 +630,6 @@ if prices.empty:
     st.json(feed_diag)
     st.stop()
 
-# Price verification and candidate universe
-# IMPORTANT: a feed retrieval timestamp is not the actual exchange trade time.
-# Only prices explicitly returned by the current-trade feed enter the ranking
-# universe. Fallback prices remain visible for reference but are excluded.
 prices["ltp"] = to_number(prices["ltp"])
 prices["price_source"] = (
     prices.get("price_source", pd.Series("Unknown", index=prices.index))
@@ -667,6 +637,14 @@ prices["price_source"] = (
     .astype(str)
     .str.strip()
 )
+
+# ---- populate price_lookup for Portfolio page (NEW) ----
+st.session_state["price_lookup"] = {
+    str(r["symbol"]).upper(): float(r["ltp"])
+    for _, r in prices.iterrows()
+    if pd.notna(r["ltp"]) and float(r["ltp"]) > 0
+}
+# --------------------------------------------------------
 
 positive_prices = prices[prices["ltp"].notna() & prices["ltp"].gt(0)].copy()
 current_feed_prices = positive_prices[
@@ -677,8 +655,6 @@ fallback_prices = positive_prices[
 ].copy()
 missing_or_invalid_prices = len(prices) - len(positive_prices)
 
-# Default ranking eligibility: source-labelled current trade feed only.
-# This does NOT prove the exchange trade timestamp is current or verified.
 valid_prices = current_feed_prices.copy()
 candidates = valid_prices.copy()
 if exclude_mutual_funds:
@@ -703,11 +679,7 @@ else:
 if min_value_lakh > 0 and candidates["ranking_activity"].notna().any() and ranking_method == "Traded value":
     candidates = candidates[candidates["ranking_activity"] >= min_value_lakh * 100000].copy()
 
-selected_symbols = (
-    candidates["symbol"].dropna().drop_duplicates().tolist()
-)
-
-# ---------------------------- Dashboard ----------------------------
+selected_symbols = candidates["symbol"].dropna().drop_duplicates().tolist()
 
 st.subheader("01  ·  Market intelligence")
 m1, m2, m3, m4, m5 = st.columns(5)
@@ -731,16 +703,9 @@ st.warning(
 
 with st.expander("Live feed diagnostics", expanded=False):
     st.json(feed_diag)
-        display_prices = prices[["symbol", "ltp", "price_source"]].head(50).copy()
-    display_prices.attrs = {}
+    display_prices = prices[["symbol", "ltp", "price_source"]].head(50).copy()
+    st.dataframe(display_prices, use_container_width=True, hide_index=True)
 
-    st.dataframe(
-        display_prices,
-        width="stretch",
-        hide_index=True,
-    )
-
-# Market index history
 market_df = normalize_columns(market_info)
 if not market_df.empty:
     st.subheader("DSEX  ·  Market trend")
@@ -754,14 +719,12 @@ if not market_df.empty:
             fig = px.line(chart_df, x=date_col, y=dsex_col, title="DSEX index")
             fig.update_traces(line=dict(width=2.8, color="#55d6d0"), fill="tozeroy", fillcolor="rgba(85,214,208,0.08)")
             fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=12,r=12,t=55,b=12), height=360, font=dict(color="#dce8f4"), title_font=dict(size=16))
-            st.plotly_chart(fig, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
+            st.plotly_chart(fig, use_container_width=True)
     else:
         st.caption("Market summary returned, but DSEX/date columns could not be identified.")
-        st.dataframe(market_df.head(10), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+        st.dataframe(market_df.head(10), use_container_width=True, hide_index=True)
 else:
     st.info("Market summary history is currently unavailable.")
-
-# ----------------------- Historical analysis engine -----------------------
 
 st.subheader("02  ·  Technical research & stock ranking")
 st.write(
@@ -859,7 +822,6 @@ if not ranking.empty:
     ranking = ranking.sort_values(["score", "Traded Value"], ascending=[False, False], na_position="last").reset_index(drop=True)
     ranking.insert(0, "Rank", np.arange(1, len(ranking) + 1))
 
-# Diagnostics cards
 st.markdown("#### Historical data diagnostics")
 dcols = st.columns(6)
 dcols[0].metric("Successful analysis", diagnostics["successful_analysis"])
@@ -873,7 +835,7 @@ with st.expander("Full diagnostics report", expanded=False):
     st.json(diagnostics)
     diagnostic_df = pd.DataFrame(diagnostic_rows)
     if not diagnostic_df.empty:
-        st.dataframe(diagnostic_df, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+        st.dataframe(diagnostic_df, use_container_width=True, hide_index=True)
         st.download_button(
             "Download diagnostics CSV",
             diagnostic_df.to_csv(index=False).encode("utf-8-sig"),
@@ -899,7 +861,7 @@ else:
             "score": "Score", "rating": "Rating", "rsi": "RSI",
             "return_5d": "5D Return %", "return_20d": "20D Return %"
         }),
-        - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True,
+        use_container_width=True,
         hide_index=True,
     )
     st.download_button(
@@ -908,8 +870,6 @@ else:
         file_name=f"invest_ai_bd_ranking_{now_dhaka().date().isoformat()}.csv",
         mime="text/csv",
     )
-
-# ------------------------ Individual stock research ------------------------
 
 st.subheader("03  ·  Instrument research")
 available_symbols = sorted(set(prices["symbol"].dropna().astype(str).tolist()))
@@ -950,20 +910,20 @@ if selected_symbol:
             if col in selected_history:
                 price_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history[col], name=col))
         price_fig.update_layout(title=f"{selected_symbol} · Price & moving averages", xaxis_title="Date", yaxis_title="BDT", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=12,r=12,t=55,b=12), height=390, font=dict(color="#dce8f4"))
-        st.plotly_chart(price_fig, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
+        st.plotly_chart(price_fig, use_container_width=True)
 
         rsi_fig = px.line(selected_history, x="date", y="RSI14", title="RSI (14)")
         rsi_fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=300, font=dict(color="#dce8f4"))
         rsi_fig.add_hline(y=70, line_dash="dash")
         rsi_fig.add_hline(y=30, line_dash="dash")
-        st.plotly_chart(rsi_fig, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
+        st.plotly_chart(rsi_fig, use_container_width=True)
 
         macd_fig = go.Figure()
         macd_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history["MACD"], name="MACD"))
         macd_fig.add_trace(go.Scatter(x=selected_history["date"], y=selected_history["MACD_Signal"], name="Signal"))
         macd_fig.add_trace(go.Bar(x=selected_history["date"], y=selected_history["MACD_Histogram"], name="Histogram"))
         macd_fig.update_layout(title="MACD", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=300, font=dict(color="#dce8f4"))
-        st.plotly_chart(macd_fig, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
+        st.plotly_chart(macd_fig, use_container_width=True)
 
         st.markdown("**Recent technical indicators**")
         indicator_cols = [
@@ -974,13 +934,12 @@ if selected_symbol:
         indicator_cols = [c for c in indicator_cols if c in selected_history.columns]
         st.dataframe(
             selected_history[indicator_cols].tail(15).sort_values("date", ascending=False),
-            - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True,
+            use_container_width=True,
             hide_index=True,
         )
     else:
         st.info("No usable historical data for this symbol.")
 
-    # Company fundamentals: display all scalar and tabular fields actually returned by BDShare.
     with st.expander("Company profile and fundamentals", expanded=False):
         pe_df, pe_error = load_pe_data()
         pe_norm = normalize_columns(pe_df)
@@ -990,11 +949,11 @@ if selected_symbol:
                 match = pe_norm[pe_norm[code_col].astype(str).str.upper().eq(selected_symbol)]
                 if not match.empty:
                     st.write("Latest P/E data")
-                    st.dataframe(match, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+                    st.dataframe(match, use_container_width=True, hide_index=True)
                 else:
                     st.caption("No P/E row found for this symbol.")
             else:
-                st.dataframe(pe_norm.head(20), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+                st.dataframe(pe_norm.head(20), use_container_width=True, hide_index=True)
         elif pe_error:
             st.caption(f"P/E data unavailable: {pe_error}")
 
@@ -1005,11 +964,11 @@ if selected_symbol:
             scalar_rows = extract_scalar_details(details)
             if scalar_rows:
                 st.write("Company profile & reported fundamentals")
-                st.dataframe(pd.DataFrame(scalar_rows), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+                st.dataframe(pd.DataFrame(scalar_rows), use_container_width=True, hide_index=True)
             detail_tables = list(iter_detail_tables(details))
             for section_name, section_df in detail_tables:
                 st.write(section_name)
-                st.dataframe(section_df, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+                st.dataframe(section_df, use_container_width=True, hide_index=True)
             if not scalar_rows and not detail_tables:
                 st.info("The provider returned company details, but no displayable scalar or tabular fields were recognised.")
 
@@ -1020,16 +979,15 @@ if selected_symbol:
                 if ownership_tables:
                     for section_name, frame, cols in ownership_tables:
                         st.write(section_name)
-                        st.dataframe(frame, - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+                        st.dataframe(frame, use_container_width=True, hide_index=True)
                         st.caption("Change fields below are displayed exactly as returned by the source; positive director, government, institutional and foreign changes are highlighted for research, not treated as a standalone buy signal.")
                 else:
                     st.info("No explicit ownership-change fields were returned for this company. The app will not infer changes from a single-period shareholding snapshot.")
 
-# ---------------------- Ownership change universe scan ----------------------
 st.divider()
 st.subheader("04 · Shareholding movement scanner")
 st.caption("Optional on-demand scan of company details across the eligible DSE universe. Rankings are produced only when BDShare returns explicit ownership-change fields; missing data is never treated as zero.")
-if st.button("Scan DSE universe for reported ownership changes", key="ownership_scan_button", - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True):
+if st.button("Scan DSE universe for reported ownership changes", key="ownership_scan_button", use_container_width=True):
     ownership_rows = []
     ownership_progress = st.progress(0.0)
     ownership_status = st.empty()
@@ -1066,13 +1024,10 @@ if st.button("Scan DSE universe for reported ownership changes", key="ownership_
         ownership_df = ownership_df.sort_values(["Core positive count", "Symbol"], ascending=[False, True])
         ownership_df.insert(0, "Rank", np.arange(1, len(ownership_df) + 1))
         st.success(f"Found explicit ownership-change data in {ownership_df['Symbol'].nunique()} companies / {len(ownership_df)} source sections.")
-        st.dataframe(ownership_df.drop(columns=["Core positive count"]), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+        st.dataframe(ownership_df.drop(columns=["Core positive count"]), use_container_width=True, hide_index=True)
         st.download_button("Download ownership movement scan CSV", ownership_df.to_csv(index=False).encode("utf-8-sig"), file_name=f"invest_ai_bd_ownership_changes_{now_dhaka().date().isoformat()}.csv", mime="text/csv")
     else:
         st.warning("No explicit ownership-change fields were found in the company-detail responses. Check DSE disclosures or add a verified ownership-history data source before ranking shareholding changes.")
-
-# --------------------------- Market movers ---------------------------
-
 
 st.subheader("05  ·  Live market watch")
 watch_cols = [c for c in ["symbol", "ltp", "change", "trade", "value", "volume", "price_source"] if c in valid_prices.columns]
@@ -1080,9 +1035,7 @@ if watch_cols:
     movers = valid_prices.copy()
     if "change" in movers.columns:
         movers = movers.sort_values("change", ascending=False, na_position="last")
-    st.dataframe(movers[watch_cols].head(30), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
-
-# --------------------------- News and events ---------------------------
+    st.dataframe(movers[watch_cols].head(30), use_container_width=True, hide_index=True)
 
 with st.expander("DSE news and announcements", expanded=False):
     news_df, news_error = load_news()
@@ -1091,9 +1044,7 @@ with st.expander("DSE news and announcements", expanded=False):
     elif news_df.empty:
         st.info("No news items returned by BDShare.")
     else:
-        st.dataframe(news_df.head(50), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
-
-# --------------------------- Risk framework ---------------------------
+        st.dataframe(news_df.head(50), use_container_width=True, hide_index=True)
 
 st.subheader("06  ·  Risk & position sizing")
 st.caption("Illustrative arithmetic only. It does not determine whether a stock is suitable.")
@@ -1119,16 +1070,11 @@ if entry_price > 0:
     st.caption("This calculation excludes fees, slippage, liquidity limits, price gaps and exchange rules.")
 
 
-
 # ============================================================
 # PRIVATE AI RESEARCH ASSISTANT (Groq free-tier API)
-# Secrets required in Streamlit Cloud:
-# GROQ_API_KEY = "your_groq_api_key"
-# AI_ASSISTANT_PASSWORD = "a_long_private_password"
 # ============================================================
 
 def _read_app_secret(name):
-    """Read a Streamlit secret safely; never print secret values."""
     try:
         value = st.secrets.get(name, "")
         return str(value).strip() if value is not None else ""
@@ -1150,7 +1096,6 @@ def _ai_dataframe_records(frame, columns, limit=15):
 
 
 def build_ai_market_context():
-    """Build a compact context from the current app run; omit private inputs."""
     ranking_columns = [
         "Rank", "Symbol", "score", "rating", "rsi", "macd", "macd_signal",
         "return_5d", "return_20d", "LTP", "Traded Value", "Volume",
@@ -1180,7 +1125,6 @@ def build_ai_market_context():
         "selected_symbol": str(selected_symbol) if selected_symbol else None,
     }
 
-    # Add the selected symbol's technical row when available.
     if selected_symbol and isinstance(ranking, pd.DataFrame) and not ranking.empty:
         selected_rows = ranking[ranking["Symbol"].astype(str).str.upper().eq(str(selected_symbol).upper())]
         context["selected_symbol_analysis"] = _ai_dataframe_records(
@@ -1189,7 +1133,6 @@ def build_ai_market_context():
     else:
         context["selected_symbol_analysis"] = []
 
-    # Include only a small, recent slice of the selected symbol's historical indicators.
     selected_technical = history_cache.get(selected_symbol) if selected_symbol else None
     if isinstance(selected_technical, pd.DataFrame) and not selected_technical.empty:
         hist_cols = ["date", "close", "volume", "rsi", "macd", "macd_signal", "sma_20", "sma_50", "ema_20"]
@@ -1266,6 +1209,13 @@ def render_private_ai_assistant():
         with st.chat_message("user"):
             st.markdown(user_prompt[:3000])
 
+        # ---- portfolio-aware prompt (NEW) ----
+        enriched_prompt = enrich_prompt(
+            user_prompt[:3000],
+            st.session_state.get("price_lookup", {})
+        )
+        # --------------------------------------
+
         system_prompt = (
             "You are the private research assistant inside INVEST-AI BD, a Bangladesh DSE "
             "equity research dashboard. Answer clearly and concisely. Use ONLY the supplied "
@@ -1280,10 +1230,11 @@ def render_private_ai_assistant():
             "keys, passwords, or private account credentials. This is educational research, not "
             "personalized financial advice.\n\nCURRENT DASHBOARD CONTEXT:\n"
             + json.dumps(build_ai_market_context(), ensure_ascii=False, default=str)
+            + "\n\nUSER QUESTION (includes user's portfolio context when available):\n"
+            + enriched_prompt
         )
 
         chat_messages = [{"role": "system", "content": system_prompt}]
-        # Keep only the most recent conversation turns to control token use.
         chat_messages.extend(st.session_state.ai_assistant_messages[-10:])
 
         try:
@@ -1313,7 +1264,6 @@ def render_private_ai_assistant():
 
 # ============================================================
 # FIVE-MODEL AI STOCK RESEARCH COMPARISON
-# Provider keys are optional and configured only in Streamlit Secrets.
 # ============================================================
 AI_PROVIDERS = {
     "ChatGPT": {"secret": "OPENAI_API_KEY", "model_secret": "OPENAI_MODEL", "default_model": "gpt-6.1-terra"},
@@ -1333,7 +1283,6 @@ def _secret_value(name, default=""):
 
 
 def _provider_request(provider, api_key, model, prompt):
-    """Call a provider's official HTTPS API; keys are never displayed or logged."""
     timeout = 75
     if provider in ("ChatGPT", "Grok", "DeepSeek"):
         endpoints = {
@@ -1386,9 +1335,8 @@ def render_five_model_comparison():
     if missing:
         st.info("Configure optional provider keys in Streamlit Cloud → App → Settings → Secrets. Missing: " + ", ".join(missing) + ". The dashboard remains fully usable without them.")
     st.caption(f"The five-model comparison is opt-in. It sends {len(ranking):,} ranked DSE rows and the available technical fields to each provider whose API key you configure. API usage may incur charges or be subject to provider limits. No personal data is included.")
-    if st.button("Run five-model comparison", type="primary", disabled=not any(ready.values()), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True):
+    if st.button("Run five-model comparison", type="primary", disabled=not any(ready.values()), use_container_width=True):
         prompt_cols = [c for c in ["Rank", "Symbol", "score", "rating", "rsi", "return_5d", "return_20d", "LTP", "Traded Value", "Volume", "History Age (days)"] if c in ranking.columns]
-        # Send a compact, reproducible candidate set. The technical ranking still covers every eligible instrument.
         candidate_payload = ranking[prompt_cols].replace({np.nan: None}).to_dict(orient="records")
         prompt = ("Review the COMPLETE eligible DSE technical-ranking universe supplied below and select up to FIVE stocks only from this candidate list. Do not invent symbols or external facts. "
                   "Prioritise signal quality, liquidity and risk; if evidence is weak, say so. "
@@ -1406,7 +1354,6 @@ def render_five_model_comparison():
                     answer = _provider_request(name, key, model, prompt)
                     outputs[name] = {"status": f"Completed · {model}", "text": answer}
                 except Exception as exc:
-                    # Do not echo request headers, keys, or raw exception payloads.
                     outputs[name] = {"status": "Request failed", "text": f"{type(exc).__name__}: check provider key, model access, quota, and deployment logs."}
             progress_ai.progress(idx / len(AI_PROVIDERS))
         progress_ai.empty()
@@ -1419,7 +1366,6 @@ def render_five_model_comparison():
                 continue
             with st.expander(f"{name} · {result['status']}", expanded=(result["status"] not in ["Not configured"])):
                 st.markdown(result["text"])
-        # transparent cross-model mention count from exact DSE symbols in the model text
         combined_text = "\n".join(v.get("text", "") for v in outputs.values() if v.get("status") not in ["Not configured", "Request failed"])
         mentions = []
         if combined_text:
@@ -1429,19 +1375,16 @@ def render_five_model_comparison():
                     mentions.append({"Symbol": sym, "Model mentions": count})
         if mentions:
             st.markdown("**Cross-model symbol mentions** (text matching only; not a quality score)")
-            st.dataframe(pd.DataFrame(mentions).sort_values("Model mentions", ascending=False), - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+            st.dataframe(pd.DataFrame(mentions).sort_values("Model mentions", ascending=False), use_container_width=True, hide_index=True)
 
 
 render_five_model_comparison()
-
-
 render_private_ai_assistant()
 
 
-# ---------------------- Personal watchlist ----------------------
 st.divider()
 st.subheader("09 · Personal watchlist")
-st.caption("Session-only watchlist: entries are not stored permanently and are cleared when the session resets.")
+st.caption("Session-only watchlist: entries are not stored permanently and are cleared when the session resets. Persistent watchlist lives on the Watchlist page.")
 if "user_watchlist" not in st.session_state:
     st.session_state.user_watchlist = []
 wl_a, wl_b = st.columns([2, 1])
@@ -1450,20 +1393,17 @@ with wl_a:
 with wl_b:
     st.write("")
     st.write("")
-    if st.button("＋ Add to watchlist", - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True):
+    if st.button("＋ Add to watchlist", use_container_width=True):
         if watch_symbol not in st.session_state.user_watchlist:
             st.session_state.user_watchlist.append(watch_symbol)
 if st.session_state.user_watchlist:
     watch_df = prices[prices["symbol"].isin(st.session_state.user_watchlist)].copy()
     cols = [c for c in ["symbol", "ltp", "change", "value", "volume", "price_source"] if c in watch_df.columns]
-    st.dataframe(watch_df[cols], - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True, hide_index=True)
+    st.dataframe(watch_df[cols], use_container_width=True, hide_index=True)
     if st.button("Clear watchlist"):
         st.session_state.user_watchlist = []
 else:
     st.caption("Your watchlist is empty.")
-
-
-# ----------------------------- Footer -----------------------------
 
 st.divider()
 st.caption(
