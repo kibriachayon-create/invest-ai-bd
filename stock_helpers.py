@@ -292,8 +292,9 @@ def call_provider(provider, api_key, model, prompt, timeout=90):
 
 
 def test_provider(provider, api_key, model):
+    actual = "Groq" if str(provider).startswith("Groq") else provider
     try:
-        ans = call_provider(provider, api_key, model, "Reply with only the single word: OK", timeout=45)
+        ans = call_provider(actual, api_key, model, "Reply with only the single word: OK", timeout=45)
         return True, f"OK (reply: {str(ans).strip()[:60]})"
     except Exception as exc:
         return False, str(exc)
