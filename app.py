@@ -563,8 +563,11 @@ with st.sidebar:
     )
     freshness_days = st.slider("Maximum historical-data age (calendar days)", 1, 15, FRESHNESS_DAYS)
     exclude_mutual_funds = st.checkbox("Exclude mutual funds (symbols ending MF)", value=True)
-    run_analysis = st.button("🔄 Refresh market data and run analysis", type="primary", - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=True → width="stretch" - - use_container_width=True → width="stretch" - use_container_width=False → width="content"=False → width="content"=True)
-    st.divider()
+    run_analysis = st.button(
+    "🔄 Refresh market data and run analysis",
+    type="primary",
+    width="stretch"
+)
     st.caption("Data is supplied by BDShare/DSE. Check source timestamps and data quality.")
 
 if theme_mode == "Light":
