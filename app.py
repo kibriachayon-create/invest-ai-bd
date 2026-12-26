@@ -986,50 +986,70 @@ if selected_symbol:
 
 st.divider()
 st.subheader("04 · Shareholding movement scanner")
-st.caption("Optional on-demand scan of company details across the eligible DSE universe. Rankings are produced only when BDShare returns explicit ownership-change fields; missing data is never treated as zero.")
-if st.button("Scan DSE universe for reported ownership changes", key="ownership_scan_button", use_container_width=True):
+st.caption(
+    "Scans company shareholding tables for changes between the two latest "
+    "reported dates. Positive changes in director, government, institutional "
+    "and foreign holdings are treated as positive; public holding change is "
+    "displayed but not scored."
+)
+
+if st.button("Scan DSE universe for ownership changes", key="ownership_scan_button", use_container_width=True):
+    from ownership import find_shareholding_changes
+
     ownership_rows = []
     ownership_progress = st.progress(0.0)
     ownership_status = st.empty()
+
     for idx, symbol in enumerate(selected_symbols):
-        ownership_status.write(f"Checking company disclosures: {symbol} ({idx + 1}/{len(selected_symbols)})")
+        ownership_status.write(f"Checking {symbol} ({idx + 1}/{len(selected_symbols)})")
         raw_details, detail_error = load_company_details(symbol)
         if raw_details is not None and not detail_error:
-            for section_name, frame in iter_detail_tables(raw_details):
-                change_cols = ownership_change_columns(frame)
-                if not change_cols:
-                    continue
-                row = {"Symbol": symbol, "Source section": section_name}
-                positive_core = 0
-                core_available = 0
-                for category in ["Director", "Government", "Institution", "Foreign", "Public"]:
-                    col = change_cols.get(category)
-                    if col is not None:
-                        vals = to_number(frame[col]).dropna()
-                        if not vals.empty:
-                            value = float(vals.iloc[-1])
-                            row[f"{category} change"] = value
-                            if category in ["Director", "Government", "Institution", "Foreign"]:
-                                core_available += 1
-                                positive_core += int(value > 0)
-                if core_available:
-                    row["Positive core categories"] = f"{positive_core}/{core_available}"
-                    row["Core positive count"] = positive_core
-                    ownership_rows.append(row)
+            res = find_shareholding_changes(raw_details)
+            if res:
+                row = {
+                    "Symbol": symbol,
+                    "Latest date": res["latest_date"].date() if hasattr(res["latest_date"], "date") else res["latest_date"],
+                    "Previous date": res["prev_date"].date() if hasattr(res["prev_date"], "date") else res["prev_date"],
+                }
+                core_positive = 0
+                for cat in ["director", "govt", "institute", "foreign", "public"]:
+                    ch = res["changes"].get(cat)
+                    if ch is not None:
+                        row[f"{cat.title()} change"] = round(ch, 4)
+                        row[f"{cat.title()} latest %"] = round(res["latest_values"].get(cat, float("nan")), 2)
+                        if cat in ["director", "govt", "institute", "foreign"] and ch > 0:
+                            core_positive += 1
+                row["Positive core categories"] = core_positive
+                row["Core positive count"] = core_positive
+                ownership_rows.append(row)
         ownership_progress.progress((idx + 1) / max(len(selected_symbols), 1))
+
     ownership_status.empty()
     ownership_progress.empty()
+
     if ownership_rows:
         ownership_df = pd.DataFrame(ownership_rows)
-        ownership_df = ownership_df.sort_values(["Core positive count", "Symbol"], ascending=[False, True])
+        ownership_df = ownership_df.sort_values(
+            ["Core positive count", "Symbol"], ascending=[False, True]
+        )
         ownership_df.insert(0, "Rank", np.arange(1, len(ownership_df) + 1))
-        st.success(f"Found explicit ownership-change data in {ownership_df['Symbol'].nunique()} companies / {len(ownership_df)} source sections.")
-        st.dataframe(ownership_df.drop(columns=["Core positive count"]), use_container_width=True, hide_index=True)
-        st.download_button("Download ownership movement scan CSV", ownership_df.to_csv(index=False).encode("utf-8-sig"), file_name=f"invest_ai_bd_ownership_changes_{now_dhaka().date().isoformat()}.csv", mime="text/csv")
+        st.success(
+            f"Found shareholding-change data for {ownership_df['Symbol'].nunique()} companies."
+        )
+        display_cols = [c for c in ownership_df.columns if c != "Core positive count"]
+        st.dataframe(ownership_df[display_cols], use_container_width=True, hide_index=True)
+        st.download_button(
+            "Download ownership movement scan CSV",
+            ownership_df.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"invest_ai_bd_ownership_changes_{now_dhaka().date().isoformat()}.csv",
+            mime="text/csv",
+        )
     else:
-        st.warning("No explicit ownership-change fields were found in the company-detail responses. Check DSE disclosures or add a verified ownership-history data source before ranking shareholding changes.")
-
-st.subheader("05  ·  Live market watch")
+        st.warning(
+            "No shareholding tables with at least two date rows were found. "
+            "Some companies may only publish a single-period snapshot; run the "
+            "scan again after the next disclosure."
+        )
 watch_cols = [c for c in ["symbol", "ltp", "change", "trade", "value", "volume", "price_source"] if c in valid_prices.columns]
 if watch_cols:
     movers = valid_prices.copy()
