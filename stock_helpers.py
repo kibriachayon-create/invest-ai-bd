@@ -349,7 +349,7 @@ def render_shareholding(details):
 
 
 # ============================================================
-# Multi-Panel Chart (Aligned with app.py Wilder RSI/ta)
+# Multi-Panel Chart
 # ============================================================
 
 def render_candlestick(selected_symbol, selected_history):
@@ -553,7 +553,7 @@ def render_news_cards(news_df, symbol=""):
 
 
 # ============================================================
-# StockNow-style Market Overview widgets (with value fallback)
+# StockNow-style Market Overview widgets
 # ============================================================
 
 def render_market_summary_strip(prices_df, market_info=None):
@@ -628,14 +628,18 @@ def render_sector_heatmap(prices_df, sector_map=None):
     df = prices_df.copy()
     if df.empty or "symbol" not in df.columns:
         return
+
     df["ltp_num"] = to_num(df["ltp"])
     df["ycp_num"] = to_num(df["ycp"]) if "ycp" in df.columns else np.nan
     df["change_num"] = to_num(df["change"]) if "change" in df.columns else np.nan
-    df["change_pct"] = np.where(
+
+    # FIX: np.where returns ndarray — wrap in pd.Series before .fillna()
+    raw_change_pct = np.where(
         df["ycp_num"].notna() & (df["ycp_num"] > 0),
         df["change_num"] / df["ycp_num"] * 100,
         df["change_num"],
-    ).fillna(0.0)
+    )
+    df["change_pct"] = pd.Series(raw_change_pct, index=df.index).fillna(0.0)
 
     df["value_num"] = to_num(df["value"]).fillna(0) if "value" in df.columns else 0.0
     if "volume" in df.columns:
