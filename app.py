@@ -1310,11 +1310,11 @@ def render_private_ai_assistant():
 # Provider keys are optional and configured only in Streamlit Secrets.
 # ============================================================
 AI_PROVIDERS = {
-    "ChatGPT": {"secret": "OPENAI_API_KEY", "model_secret": "OPENAI_MODEL", "default_model": "gpt-4o-mini"},
-    "Claude": {"secret": "ANTHROPIC_API_KEY", "model_secret": "ANTHROPIC_MODEL", "default_model": "claude-3-5-haiku-latest"},
-    "Grok": {"secret": "XAI_API_KEY", "model_secret": "XAI_MODEL", "default_model": "grok-2-latest"},
-    "DeepSeek": {"secret": "DEEPSEEK_API_KEY", "model_secret": "DEEPSEEK_MODEL", "default_model": "deepseek-chat"},
-    "Gemini": {"secret": "GEMINI_API_KEY", "model_secret": "GEMINI_MODEL", "default_model": "gemini-2.0-flash"},
+    "ChatGPT": {"secret": "OPENAI_API_KEY", "model_secret": "OPENAI_MODEL", "default_model": "gpt-6.1-terra"},
+    "Claude": {"secret": "ANTHROPIC_API_KEY", "model_secret": "ANTHROPIC_MODEL", "default_model": "claude-sonnet-5-6"},
+    "Grok": {"secret": "XAI_API_KEY", "model_secret": "XAI_MODEL", "default_model": "grok-4.7"},
+    "DeepSeek": {"secret": "DEEPSEEK_API_KEY", "model_secret": "DEEPSEEK_MODEL", "default_model": "deepseek-flash"},
+    "Gemini": {"secret": "GEMINI_API_KEY", "model_secret": "GEMINI_MODEL", "default_model": "gemini-3.8-flash"},
 }
 
 
@@ -1368,7 +1368,7 @@ def _provider_request(provider, api_key, model, prompt):
 def render_five_model_comparison():
     st.divider()
     st.subheader("08 · Five-model AI stock research comparison")
-    st.caption("Each connected model independently reviews the same ranked DSE data and proposes up to five candidates. Model outputs are not verified facts or investment instructions.")
+    st.caption("Each connected model reviews the complete eligible DSE technical-ranking universe—not just the first 60 rows—and proposes up to five candidates. The AI receives only the ranking fields listed below; outputs are not verified facts or investment instructions.")
     if ranking.empty:
         st.info("Complete the technical ranking first.")
         return
@@ -1379,15 +1379,15 @@ def render_five_model_comparison():
     missing = [name for name, key in ready.items() if not key]
     if missing:
         st.info("Configure optional provider keys in Streamlit Cloud → App → Settings → Secrets. Missing: " + ", ".join(missing) + ". The dashboard remains fully usable without them.")
-    st.caption("The five-model comparison is opt-in. It sends a compact, anonymised stock-data snapshot to each provider whose API key you configure. API usage may incur charges or be subject to provider limits.")
+    st.caption(f"The five-model comparison is opt-in. It sends {len(ranking):,} ranked DSE rows and the available technical fields to each provider whose API key you configure. API usage may incur charges or be subject to provider limits. No personal data is included.")
     if st.button("Run five-model comparison", type="primary", disabled=not any(ready.values()), use_container_width=True):
         prompt_cols = [c for c in ["Rank", "Symbol", "score", "rating", "rsi", "return_5d", "return_20d", "LTP", "Traded Value", "Volume", "History Age (days)"] if c in ranking.columns]
         # Send a compact, reproducible candidate set. The technical ranking still covers every eligible instrument.
-        candidate_payload = ranking[prompt_cols].head(60).replace({np.nan: None}).to_dict(orient="records")
-        prompt = ("Select up to FIVE stocks only from this candidate list. Do not invent symbols or external facts. "
+        candidate_payload = ranking[prompt_cols].replace({np.nan: None}).to_dict(orient="records")
+        prompt = ("Review the COMPLETE eligible DSE technical-ranking universe supplied below and select up to FIVE stocks only from this candidate list. Do not invent symbols or external facts. "
                   "Prioritise signal quality, liquidity and risk; if evidence is weak, say so. "
                   "Return a numbered list with Symbol, data-based rationale, key risk, and confidence (low/medium/high). "
-                  "Also state that this is not a buy/sell instruction. Candidate data: " + json.dumps(candidate_payload, ensure_ascii=False, default=str))
+                  "Also state the number of candidate rows reviewed and that this is not a buy/sell instruction. Candidate data: " + json.dumps(candidate_payload, ensure_ascii=False, default=str))
         outputs = {}
         progress_ai = st.progress(0)
         for idx, (name, cfg) in enumerate(AI_PROVIDERS.items(), start=1):

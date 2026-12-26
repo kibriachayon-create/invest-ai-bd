@@ -1,4 +1,4 @@
-# INVEST-AI BD v4.1.0
+# INVEST-AI BD v4.1.2
 
 ## Deploy
 1. Back up the current GitHub repository.
@@ -10,7 +10,7 @@
 - Full eligible current-feed DSE universe technical ranking (not capped at 100); display limit affects only visible rows.
 - Stock explorer with all scalar and tabular company details returned by BDShare, plus latest P/E data where available.
 - On-demand DSE-wide ownership movement scan. It ranks only explicit provider-returned change fields for director, government, institutional and foreign holdings; public holding is displayed when present. Missing or single-period data is not converted into a change.
-- Five-model AI comparison (ChatGPT/OpenAI, Claude/Anthropic, Grok/xAI, DeepSeek and Gemini) when corresponding keys are configured.
+- Five-model AI comparison (ChatGPT/OpenAI, Claude/Anthropic, Grok/xAI, DeepSeek and Gemini) when corresponding keys are configured; sends the complete eligible DSE technical-ranking universe rather than only the top 60 rows. Model IDs are configurable in Streamlit Secrets.
 - Private Groq AI assistant, dark/light appearance, responsive layout, CSV exports, diagnostics and session watchlist.
 
 ## Secrets
@@ -22,10 +22,15 @@ AI_ASSISTANT_PASSWORD = "your-private-password"
 Optional provider keys:
 ```toml
 OPENAI_API_KEY = "..."
+OPENAI_MODEL = "gpt-6.1-terra"
 ANTHROPIC_API_KEY = "..."
+ANTHROPIC_MODEL = "claude-sonnet-5-6"
 XAI_API_KEY = "..."
+XAI_MODEL = "grok-4.7"
 DEEPSEEK_API_KEY = "..."
+DEEPSEEK_MODEL = "deepseek-flash"
 GEMINI_API_KEY = "..."
+GEMINI_MODEL = "gemini-3.8-flash"
 ```
 Optional model overrides: `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL`, `GEMINI_MODEL`.
 
@@ -34,7 +39,7 @@ Optional model overrides: `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `XAI_MODEL`, `DEEPS
 - Fundamental fields vary by company and by source availability; the explorer displays what BDShare actually returns and does not manufacture missing ratios.
 - Full-universe historical analysis and ownership scanning can take several minutes and depend on BDShare availability/rate limits. Ownership scan is on-demand and cached company details may be reused.
 - Fallback prices are excluded from technical ranking. BDShare current-feed retrieval time is not necessarily the exchange trade timestamp.
-- Five-model comparison is opt-in; only configured providers are called after the user presses the button. API limits or charges may apply.
+- Five-model comparison is opt-in; only configured providers are called after the user presses the button. It sends the complete eligible technical-ranking table, which may increase token usage and API charges. Model output is advisory and should be independently checked.
 - Watchlist is session-only.
 
 ## Run locally
