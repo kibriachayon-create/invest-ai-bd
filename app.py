@@ -1,5 +1,6 @@
 import json
 import math
+import hmac
 import warnings
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -18,7 +19,7 @@ import ta
 # ============================================================
 
 DHAKA = ZoneInfo("Asia/Dhaka")
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 HISTORY_DAYS = 550
 DEFAULT_RANKING_LIMIT = 50
 FRESHNESS_DAYS = 5
@@ -922,6 +923,202 @@ if entry_price > 0:
         f"Estimated position value: **৳{quantity * entry_price:,.2f}**"
     )
     st.caption("This calculation excludes fees, slippage, liquidity limits, price gaps and exchange rules.")
+
+
+
+# ============================================================
+# PRIVATE AI RESEARCH ASSISTANT (Groq free-tier API)
+# Secrets required in Streamlit Cloud:
+# GROQ_API_KEY = "your_groq_api_key"
+# AI_ASSISTANT_PASSWORD = "a_long_private_password"
+# ============================================================
+
+def _read_app_secret(name):
+    """Read a Streamlit secret safely; never print secret values."""
+    try:
+        value = st.secrets.get(name, "")
+        return str(value).strip() if value is not None else ""
+    except Exception:
+        return ""
+
+
+def _ai_dataframe_records(frame, columns, limit=15):
+    if not isinstance(frame, pd.DataFrame) or frame.empty:
+        return []
+    use_cols = [col for col in columns if col in frame.columns]
+    if not use_cols:
+        return []
+    try:
+        clean = frame[use_cols].head(limit).copy()
+        return json.loads(clean.to_json(orient="records", date_format="iso"))
+    except Exception:
+        return []
+
+
+def build_ai_market_context():
+    """Build a compact context from the current app run; omit private inputs."""
+    ranking_columns = [
+        "Rank", "Symbol", "score", "rating", "rsi", "macd", "macd_signal",
+        "return_5d", "return_20d", "LTP", "Traded Value", "Volume",
+        "History Rows", "History Age (days)", "Price Source"
+    ]
+    market_columns = ["symbol", "ltp", "change", "trade", "value", "volume", "price_source"]
+
+    context = {
+        "app": "INVEST-AI BD",
+        "market_status_reported_by_source": str(market_status),
+        "retrieved_at_dhaka": now_dhaka().isoformat(),
+        "price_time_warning": (
+            "BDShare feed does not provide actual exchange trade date/time. "
+            "Current trade feed is source-labelled only, not timestamp-verified. "
+            "Fallback prices are excluded from ranking. Do not treat retrieval time as trade time."
+        ),
+        "feed_diagnostics": feed_diag,
+        "historical_diagnostics": diagnostics,
+        "ranking_method": ranking_method,
+        "ranking_top_15": _ai_dataframe_records(ranking, ranking_columns, 15),
+        "current_feed_activity_top_10": _ai_dataframe_records(
+            valid_prices.sort_values("value", ascending=False, na_position="last")
+            if "value" in valid_prices.columns else valid_prices,
+            market_columns,
+            10,
+        ),
+        "selected_symbol": str(selected_symbol) if selected_symbol else None,
+    }
+
+    # Add the selected symbol's technical row when available.
+    if selected_symbol and isinstance(ranking, pd.DataFrame) and not ranking.empty:
+        selected_rows = ranking[ranking["Symbol"].astype(str).str.upper().eq(str(selected_symbol).upper())]
+        context["selected_symbol_analysis"] = _ai_dataframe_records(
+            selected_rows, ranking_columns, 1
+        )
+    else:
+        context["selected_symbol_analysis"] = []
+
+    # Include only a small, recent slice of the selected symbol's historical indicators.
+    selected_technical = history_cache.get(selected_symbol) if selected_symbol else None
+    if isinstance(selected_technical, pd.DataFrame) and not selected_technical.empty:
+        hist_cols = ["date", "close", "volume", "rsi", "macd", "macd_signal", "sma_20", "sma_50", "ema_20"]
+        context["selected_symbol_recent_history"] = _ai_dataframe_records(
+            selected_technical.tail(8), hist_cols, 8
+        )
+    else:
+        context["selected_symbol_recent_history"] = []
+
+    return context
+
+
+def render_private_ai_assistant():
+    st.divider()
+    st.subheader("🤖 Private AI Research Assistant")
+    st.caption(
+        "Ask questions about the dashboard's ranking, technical indicators and market diagnostics. "
+        "The assistant uses the current app data snapshot and does not execute trades."
+    )
+
+    api_key = _read_app_secret("GROQ_API_KEY")
+    assistant_password = _read_app_secret("AI_ASSISTANT_PASSWORD")
+
+    if not api_key or not assistant_password:
+        st.warning(
+            "AI assistant setup is incomplete. Add GROQ_API_KEY and AI_ASSISTANT_PASSWORD "
+            "to Streamlit Cloud → App → Settings → Secrets. Never paste either secret into app.py."
+        )
+        return
+
+    if "ai_assistant_authenticated" not in st.session_state:
+        st.session_state.ai_assistant_authenticated = False
+    if "ai_assistant_messages" not in st.session_state:
+        st.session_state.ai_assistant_messages = []
+
+    if not st.session_state.ai_assistant_authenticated:
+        with st.form("ai_assistant_login_form"):
+            entered_password = st.text_input(
+                "Private assistant password", type="password", autocomplete="current-password"
+            )
+            login_clicked = st.form_submit_button("Unlock AI assistant")
+        if login_clicked:
+            if hmac.compare_digest(entered_password, assistant_password):
+                st.session_state.ai_assistant_authenticated = True
+                st.success("AI assistant unlocked for this session.")
+                st.rerun()
+            else:
+                st.error("Incorrect password.")
+        st.info("Only people with your private assistant password can use this AI feature.")
+        return
+
+    top_left, top_right = st.columns([5, 1])
+    with top_left:
+        st.caption("Connected to Groq · Model: openai/gpt-oss-120b · Free-plan limits apply")
+    with top_right:
+        if st.button("Lock assistant", key="ai_lock_button"):
+            st.session_state.ai_assistant_authenticated = False
+            st.session_state.ai_assistant_messages = []
+            st.rerun()
+
+    if st.button("Clear conversation", key="ai_clear_button"):
+        st.session_state.ai_assistant_messages = []
+        st.rerun()
+
+    for message in st.session_state.ai_assistant_messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+
+    user_prompt = st.chat_input("Ask about rankings, RSI, MACD, risk signals...")
+    if user_prompt:
+        st.session_state.ai_assistant_messages.append(
+            {"role": "user", "content": user_prompt[:3000]}
+        )
+        with st.chat_message("user"):
+            st.markdown(user_prompt[:3000])
+
+        system_prompt = (
+            "You are the private research assistant inside INVEST-AI BD, a Bangladesh DSE "
+            "equity research dashboard. Answer clearly and concisely. Use ONLY the supplied "
+            "dashboard context for claims about current app data. If a value is absent, say so; "
+            "never invent prices, dates, indicators, company facts or news. Distinguish observed "
+            "data from interpretation. IMPORTANT: the DSE feed has no actual trade timestamp; "
+            "source-labelled current-feed prices are NOT timestamp-verified, and retrieval time "
+            "is not trade time. State this limitation whenever discussing those prices. Fallback "
+            "prices are excluded from ranking. Historical indicators are backward-looking and "
+            "not predictions. Do not issue buy/sell orders, promise returns, or claim certainty. "
+            "Explain relevant risks, missing data and uncertainty. Do not ask for or expose API "
+            "keys, passwords, or private account credentials. This is educational research, not "
+            "personalized financial advice.\n\nCURRENT DASHBOARD CONTEXT:\n"
+            + json.dumps(build_ai_market_context(), ensure_ascii=False, default=str)
+        )
+
+        chat_messages = [{"role": "system", "content": system_prompt}]
+        # Keep only the most recent conversation turns to control token use.
+        chat_messages.extend(st.session_state.ai_assistant_messages[-10:])
+
+        try:
+            from groq import Groq
+
+            client = Groq(api_key=api_key)
+            with st.chat_message("assistant"):
+                with st.spinner("Analysing dashboard data..."):
+                    completion = client.chat.completions.create(
+                        model="openai/gpt-oss-120b",
+                        messages=chat_messages,
+                        stream=False,
+                    )
+                    answer = completion.choices[0].message.content or "The AI returned an empty response."
+                st.markdown(answer)
+            st.session_state.ai_assistant_messages.append(
+                {"role": "assistant", "content": answer}
+            )
+        except Exception as exc:
+            error_text = f"AI request failed: {type(exc).__name__}: {exc}"
+            with st.chat_message("assistant"):
+                st.error(error_text)
+            st.session_state.ai_assistant_messages.append(
+                {"role": "assistant", "content": error_text}
+            )
+
+
+render_private_ai_assistant()
+
 
 # ----------------------------- Footer -----------------------------
 
