@@ -115,3 +115,26 @@ def secret(name):
         return st.secrets.get(name, "")
     except Exception:
         return ""
+# ---- Black terminal theme for all pages ----
+import streamlit as _st
+
+def apply_black_theme():
+    _st.markdown("""
+    <style>
+    .stApp { background: #000000 !important; color: #f3f4f6 !important; }
+    [data-testid="stHeader"] { background: #000000 !important; border-bottom: 1px solid #1f1f1f; }
+    [data-testid="stSidebar"] { background: #050505 !important; border-right: 1px solid #1f1f1f; }
+    section[data-testid="stSidebar"] * { color: #e5e7eb !important; }
+    [data-testid="stMetric"] { background: #0a0a0a !important; border: 1px solid #1f1f1f !important; border-radius: 12px !important; }
+    [data-testid="stMetricLabel"] { color: #9ca3af !important; }
+    [data-testid="stMetricValue"] { color: #ffffff !important; }
+    [data-testid="stDataFrame"] { background: #0a0a0a !important; border: 1px solid #1f1f1f !important; }
+    [data-testid="stExpander"] { background: #0a0a0a !important; border: 1px solid #1f1f1f !important; }
+    h1, h2, h3, h4, p, label { color: #f3f4f6 !important; }
+    </style>
+    """, unsafe_allow_html=True)
+
+try:
+    apply_black_theme()
+except Exception:
+    pass
