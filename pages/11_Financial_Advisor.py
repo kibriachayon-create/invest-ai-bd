@@ -169,8 +169,8 @@ with tab_long:
             details, err = load_advisor_details(sym)
             metrics = extract_fundamentals(details, pe_data, sym)
             scored = score_long_term(metrics)
-            if scored.get("score") is None:
-                gaps.append({"Symbol":sym,"Issue":err or "No identifiable fundamental data"})
+            if scored.get("score") is None or scored.get("coverage", 0) < 70 or not np.isfinite(metrics.get("eps", np.nan)) or metrics["eps"] <= 0:
+                gaps.append({"Symbol":sym,"Issue":err or f"Insufficient coverage ({scored.get('coverage', 0)}%) or non-positive/missing EPS"})
             else:
                 rows.append({"Symbol":sym,"Fundamental score":scored["score"],"Rating":scored["rating"],"Coverage %":scored["coverage"],**metrics,"Missing fields":", ".join(scored["missing"])})
             progress.progress((i+1)/max(len(scan_symbols),1))
