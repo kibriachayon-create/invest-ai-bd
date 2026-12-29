@@ -45,14 +45,17 @@ universe_source="Current trade feed"
 if not fn_error and fns.get("get_current_trading_code"):
     try:
         raw=fns["get_current_trading_code"]()
-        code_df=raw.copy() if isinstance(raw,pd.DataFrame) else pd.DataFrame(raw)
-        code_df.columns=[str(c).strip().lower().replace(" ","_") for c in code_df.columns]
-        sc=next((c for c in code_df.columns if c in ("symbol","trading_code","code","tradingcode")),None)
-        if sc:
-            codes=sorted({str(x).strip().upper() for x in code_df[sc].dropna() if str(x).strip() and str(x).lower()!="nan"})
-            if codes:
-                universe=codes
-                universe_source="BDShare trading-code list (not independently classified)"
+        if isinstance(raw,(list,tuple)) and raw and all(not isinstance(x,(dict,list,tuple)) for x in raw):
+            codes=sorted({str(x).strip().upper() for x in raw if str(x).strip() and str(x).lower()!="nan"})
+        else:
+            code_df=raw.copy() if isinstance(raw,pd.DataFrame) else pd.DataFrame(raw)
+            code_df.columns=[str(c).strip().lower().replace(" ","_") for c in code_df.columns]
+            sc=next((c for c in code_df.columns if c in ("symbol","trading_code","code","tradingcode")),None)
+            if sc is None and len(code_df.columns)==1: sc=code_df.columns[0]
+            codes=sorted({str(x).strip().upper() for x in code_df[sc].dropna() if str(x).strip() and str(x).lower()!="nan"}) if sc else []
+        if codes:
+            universe=codes
+            universe_source="BDShare trading-code list (not independently classified)"
     except Exception:
         pass
 
