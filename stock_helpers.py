@@ -8,7 +8,9 @@ import streamlit as st
 def to_num(series):
     if isinstance(series, pd.Series):
         return pd.to_numeric(
-            series.astype(str).str.replace(",", "", regex=False).str.replace("%", "", regex=False),
+            series.astype(str)
+            .str.replace(",", "", regex=False)
+            .str.replace("%", "", regex=False),
             errors="coerce",
         )
     return pd.to_numeric(pd.Series(series), errors="coerce")
@@ -35,40 +37,80 @@ def _flatten_dict(d, prefix=""):
 def extract_profile(details):
     if details is None:
         return {}
+
     if isinstance(details, pd.DataFrame):
         if details.empty:
             return {}
         row = details.iloc[0].to_dict()
+        row_str = {str(k): v for k, v in row.items()}
+        name = ""
+        for k, v in row_str.items():
+            kl = k.lower()
+            if any(t in kl for t in ("company name", "company_name", "name of company", "security name", "name")):
+                if str(v).strip():
+                    name = str(v).strip()
+                    break
         return {
-            "company_name": str(
-                row.get("company_name", row.get("company", row.get("name", ""))) or ""
-            ).strip(),
-            "raw": row,
+            "company_name": name,
+            "raw": details,
+            "flat": row_str,
         }
+
     if isinstance(details, dict):
         flat = _flatten_dict(details)
         name = ""
         for k, v in flat.items():
-            kl = k.lower()
+            kl = str(k).lower()
             if any(t in kl for t in ("company name", "company_name", "name of company", "security name")):
                 name = str(v).strip()
                 break
         return {"company_name": name, "raw": details, "flat": flat}
+
     return {"company_name": "", "raw": details, "flat": {}}
+
+
+def _normalize_pe_df(pe_df, symbol):
+    """
+    Safely normalize get_latest_pe() output into a row matching symbol,
+    or return a key-value dict if the PE dataframe has no symbol column.
+    """
+    if pe_df is None or not isinstance(pe_df, pd.DataFrame) or pe_df.empty:
+        return {}
+
+    df = pe_df.copy()
+    df.columns = [str(c).strip() for c in df.columns]
+
+    sym_cols = [
+        c for c in df.columns
+        if "symbol" in str(c).lower() or "code" in str(c).lower() or "trading" in str(c).lower()
+    ]
+
+    if sym_cols:
+        sc = sym_cols[0]
+        hit = df[df[sc].astype(str).str.upper().str.strip().eq(str(symbol).upper())]
+        if not hit.empty:
+            return {f"P/E {str(k)}": v for k, v in hit.iloc[0].items() if pd.notna(v)}
+        # If no direct match, return first row only if df is small single-row snapshot
+        if len(df) == 1:
+            return {f"P/E {str(k)}": v for k, v in df.iloc[0].items() if pd.notna(v)}
+        return {}
+
+    # If no symbol column exists (e.g., dict converted with integer columns 0,1,2...)
+    if len(df) == 1:
+        return {f"P/E {str(k)}": v for k, v in df.iloc[0].items() if pd.notna(v)}
+
+    return {}
 
 
 def render_fundamentals(details, pe_df, symbol, history):
     profile = extract_profile(details)
-    flat = profile.get("flat") or _flatten_dict(details)
+    flat = profile.get("flat") or {}
+    if not flat and isinstance(details, dict):
+        flat = _flatten_dict(details)
 
-    if pe_df is not None and not pe_df.empty:
-        cols = [c for c in pe_df.columns if "symbol" in c.lower() or "code" in c.lower()]
-        if cols:
-            sc = cols[0]
-            hit = pe_df[pe_df[sc].astype(str).str.upper().str.strip().eq(symbol.upper())]
-            if not hit.empty:
-                for k, v in hit.iloc[0].items():
-                    flat[f"P/E {k}"] = v
+    pe_map = _normalize_pe_df(pe_df, symbol)
+    if pe_map:
+        flat.update(pe_map)
 
     if not flat:
         st.info("No fundamental fields returned by provider.")
@@ -87,6 +129,7 @@ def render_candlestick(symbol, technical):
 
     df = technical.tail(180)
     fig = go.Figure()
+
     if {"high", "low", "open", "close"}.issubset(df.columns):
         fig.add_trace(
             go.Candlestick(
@@ -132,6 +175,8 @@ def render_price_table(history, last_n=90):
     if history is None or history.empty:
         return
     cols = [c for c in ["date", "open", "high", "low", "close", "volume"] if c in history.columns]
+    if not cols:
+        return
     st.markdown("##### Historical price table")
     st.dataframe(
         history[cols].tail(last_n).sort_values("date", ascending=False),
@@ -143,12 +188,13 @@ def render_price_table(history, last_n=90):
 def render_seasonality(history):
     if history is None or history.empty or "date" not in history.columns:
         return
+
     df = history.copy()
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df = df.dropna(subset=["date"])
-    if df.empty:
+    if df.empty or "close" not in df.columns:
         return
-    df["Month"] = df["date"].dt.strftime("%Y-%m")
+
     monthly = (
         df.set_index("date")["close"]
         .resample("ME")
@@ -157,6 +203,7 @@ def render_seasonality(history):
     )
     if monthly.empty:
         return
+
     st.markdown("##### Monthly close trend")
     st.line_chart(monthly, height=220)
 
@@ -165,29 +212,40 @@ def render_shareholding(details):
     if details is None:
         st.info("No shareholding details returned.")
         return
+
     tables = []
     if isinstance(details, pd.DataFrame):
-        tables.append(details)
+        if not details.empty:
+            tables.append(details)
     elif isinstance(details, dict):
         for k, v in details.items():
+            kl = str(k).lower()
             if isinstance(v, pd.DataFrame) and not v.empty and any(
-                t in str(k).lower() for t in ("share", "holding", "owner")
+                t in kl for t in ("share", "holding", "owner", "sponsor")
             ):
                 tables.append(v)
             elif isinstance(v, list) and v and isinstance(v[0], dict) and any(
-                t in str(k).lower() for t in ("share", "holding", "owner")
+                t in kl for t in ("share", "holding", "owner", "sponsor")
             ):
                 tables.append(pd.DataFrame(v))
+            elif isinstance(v, dict) and any(
+                t in kl for t in ("share", "holding", "owner", "sponsor")
+            ):
+                sub = pd.DataFrame(v)
+                if not sub.empty:
+                    tables.append(sub)
+
     if not tables:
         st.info("No tabular shareholding section returned by provider.")
         return
+
     for i, t in enumerate(tables):
         st.markdown(f"##### Shareholding table {i + 1}")
         st.dataframe(t, use_container_width=True, hide_index=True)
 
 
 def render_news_cards(news_df, symbol):
-    if news_df is None or news_df.empty:
+    if news_df is None or not isinstance(news_df, pd.DataFrame) or news_df.empty:
         st.info("No news returned by provider.")
         return
     st.dataframe(news_df.head(30), use_container_width=True, hide_index=True)
