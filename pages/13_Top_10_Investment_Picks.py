@@ -27,7 +27,7 @@ def execute_scan(scan_key=None):
                                min_liquidity_proxy=min_liquidity,scan_key=scan_key)
         st.session_state["investment_scan_result"]=scan
         st.session_state.pop("investment_ai_explanations",None)
-        st.success(f"Scan saved · {scan['counts']['eligible']} combined-eligible companies · Run {scan['run_id'][:10]}")
+        st.success(f"Scan saved · {scan['counts']['eligible']} combined-eligible companies · {scan['counts']['provider_failures']} provider failures · Run {scan['run_id'][:10]}")
     except Exception as exc:
         st.error(f"Scan stopped: {type(exc).__name__}: {exc}. You can resume the saved checkpoint below.")
     finally:
