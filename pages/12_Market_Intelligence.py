@@ -6,6 +6,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 from common import add_indicators, bd_functions, get_history, get_market_snapshot
+from ai_explanations import explain_chart
 
 st.set_page_config(page_title="Market Intelligence | INVEST-AI BD",page_icon="📊",layout="wide")
 st.title("📊 Market Intelligence")
@@ -144,6 +145,16 @@ with tab_chart:
         if show_bollinger:
             fig.add_trace(go.Scatter(x=hist.date,y=hist.bb_upper,name="BB upper",line=dict(dash="dot")),row=1,col=1)
             fig.add_trace(go.Scatter(x=hist.date,y=hist.bb_lower,name="BB lower",line=dict(dash="dot")),row=1,col=1)
+        chart_indicators={k:(float(last[k]) if pd.notna(last.get(k)) else None) for k in ["close","rsi","macd","macd_signal","macd_hist","sma_20","sma_50","ema_20","ema_50","atr_14","stoch_k","stoch_d","volume_ratio","return_5","return_20"]}
+        if st.button("Explain this chart with AI",key="mi_ai_chart",use_container_width=True):
+            with st.spinner("Interpreting the displayed indicators…"):
+                st.session_state["mi_chart_explanation"]=explain_chart(selected,chart_indicators,last.get("date"))
+        chart_ai=st.session_state.get("mi_chart_explanation")
+        if chart_ai:
+            st.markdown("**Chart interpretation**")
+            st.caption(f"Source: {chart_ai.get('provider')}")
+            st.write(chart_ai.get("text"))
+            if chart_ai.get("warning"): st.info(chart_ai["warning"])
         r=2
         if show_volume and "volume" in hist:
             fig.add_trace(go.Bar(x=hist.date,y=hist.volume,name="Volume"),row=r,col=1); r+=1
