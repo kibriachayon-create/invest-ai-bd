@@ -1,15 +1,11 @@
-import os
-import json
-import re
-import math
 import hmac
-import requests
+import json
+import os
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -29,10 +25,9 @@ from ai_context import build_portfolio_context
 apply_black_theme()
 db.init_db()
 
-px.defaults.template = "plotly_dark"
-APP_VERSION = "4.7.0"
+APP_VERSION = "4.8.0"
 HISTORY_DAYS = 550
-FRESHNESS_DAYS = 5
+FRESHNESS_DAYS = 10
 
 FNS, BD_ERR = bd_functions()
 
@@ -207,7 +202,6 @@ def normalize_history(raw, symbol):
         df = df.reset_index()
 
     df = normalize_columns(df)
-
     date_candidates = [
         c for c in ["date", "datetime", "trading_date", "trade_date", "timestamp"]
         if c in df.columns
@@ -269,7 +263,6 @@ def normalize_history(raw, symbol):
 
 def calculate_technical_indicators(history):
     df = history.copy().sort_values("date").reset_index(drop=True)
-
     if len(df) < 2 or "close" not in df:
         return pd.DataFrame()
 
@@ -333,12 +326,10 @@ def score_stock(technical):
 
     row = technical.iloc[-1]
     close = row.get("close", np.nan)
-
     if pd.isna(close) or close <= 0:
         return None
 
     components = {}
-
     rsi = row.get("RSI14", np.nan)
     if pd.notna(rsi):
         components["rsi_score"] = (
@@ -360,16 +351,13 @@ def score_stock(technical):
 
     sma20 = row.get("SMA20", np.nan)
     sma50 = row.get("SMA50", np.nan)
-
     if pd.notna(sma20):
         components["sma_score"] = 15 if close > sma20 else 3
-
     if pd.notna(sma50):
         components["sma50_score"] = 15 if close > sma50 else 3
 
     ema20 = row.get("EMA20", np.nan)
     ema50 = row.get("EMA50", np.nan)
-
     if pd.notna(ema20) and pd.notna(ema50):
         components["ema_score"] = (
             15 if close > ema20 and ema20 > ema50
@@ -414,14 +402,17 @@ def score_stock(technical):
     else:
         rating = "Strong Bearish"
 
+    trend_signal = "Neutral"
+    if pd.notna(sma20) and pd.notna(ema20):
+        if close > sma20 and close > ema20 and (pd.isna(macd) or macd >= signal):
+            trend_signal = "Bullish Momentum"
+        elif close < sma20 and close < ema20:
+            trend_signal = "Bearish Pressure"
+
     return {
         "score": score,
         "rating": rating,
-        "rsi_score": components.get("rsi_score", np.nan),
-        "macd_score": components.get("macd_score", np.nan),
-        "sma_score": components.get("sma_score", np.nan),
-        "ema_score": components.get("ema_score", np.nan),
-        "volume_score": components.get("volume_score", np.nan),
+        "Trend Signal": trend_signal,
         "rsi": rsi,
         "macd": macd,
         "macd_signal": signal,
@@ -430,8 +421,10 @@ def score_stock(technical):
         "ema20": ema20,
         "ema50": ema50,
         "volume_ratio": vol_ratio,
-        "latest_date": row.get("date"),
+        "latest_date": pd.to_datetime(row.get("date")).strftime("%Y-%m-%d")
+        if pd.notna(row.get("date")) else "",
         "close": close,
+        "return_1d": row.get("Return_1D", np.nan),
         "return_5d": row.get("Return_5D", np.nan),
         "return_20d": row.get("Return_20D", np.nan),
         "volatility_20d": row.get("Volatility_20D", np.nan),
@@ -447,7 +440,6 @@ def load_live_data():
     codes, codes_error = safe_call("get_current_trading_code")
 
     combined = combine_live_feeds(main, backup)
-
     return (
         combined,
         str(status) if status is not None else "Unavailable",
@@ -498,21 +490,37 @@ def prepare_ownership_df(rows):
 
     mapping = {
         "Symbol": "symbol",
+        "symbol": "symbol",
         "Latest date": "latest_date",
+        "latest_date": "latest_date",
         "Previous date": "previous_date",
+        "previous_date": "previous_date",
         "Director change": "director_change",
+        "director_change": "director_change",
         "Govt change": "govt_change",
+        "govt_change": "govt_change",
         "Institute change": "institute_change",
+        "institute_change": "institute_change",
         "Foreign change": "foreign_change",
+        "foreign_change": "foreign_change",
         "Public change": "public_change",
+        "public_change": "public_change",
         "Director latest %": "director_latest_pct",
+        "director_latest_pct": "director_latest_pct",
         "Govt latest %": "govt_latest_pct",
+        "govt_latest_pct": "govt_latest_pct",
         "Institute latest %": "institute_latest_pct",
+        "institute_latest_pct": "institute_latest_pct",
         "Foreign latest %": "foreign_latest_pct",
+        "foreign_latest_pct": "foreign_latest_pct",
         "Public latest %": "public_latest_pct",
+        "public_latest_pct": "public_latest_pct",
         "Positive core categories": "positive_core",
+        "positive_core": "positive_core",
         "Core positive count": "core_positive_count",
+        "core_positive_count": "core_positive_count",
         "Rank": "rank",
+        "rank": "rank",
     }
     df = df.rename(columns={k: v for k, v in mapping.items() if k in df.columns})
     return df
@@ -532,15 +540,14 @@ def render_ownership_heatmap(rows):
         ("public_change", "Public"),
     ]
     cols = [(c, label) for c, label in cols if c in df.columns]
-
     if not cols:
-        st.warning("Heatmap columns are missing in the saved scan.")
+        st.warning("Heatmap columns missing in data.")
         return
 
     if "rank" in df.columns:
         df = df.sort_values("rank")
-
     df = df.head(50)
+
     z = df[[c for c, _ in cols]].fillna(0).values
     x = [label for _, label in cols]
     y = df["symbol"].tolist() if "symbol" in df.columns else [str(i) for i in range(len(df))]
@@ -556,7 +563,6 @@ def render_ownership_heatmap(rows):
             hovertemplate="<b>%{y}</b><br>%{x}: %{z:.2f}%<extra></extra>",
         )
     )
-
     fig.update_layout(
         title="Shareholding Change Heatmap (Top Ranked)",
         paper_bgcolor="#0b0f19",
@@ -567,7 +573,6 @@ def render_ownership_heatmap(rows):
         xaxis=dict(color="#e6edf3"),
         yaxis=dict(color="#e6edf3", autorange="reversed"),
     )
-
     st.plotly_chart(fig, use_container_width=True)
 
 
@@ -575,35 +580,30 @@ def render_ownership_table(rows):
     df = prepare_ownership_df(rows)
     if df.empty:
         return
-
     rename = {
         "rank": "Rank",
         "symbol": "Symbol",
         "latest_date": "Latest date",
         "previous_date": "Previous date",
-        "director_change": "Director change",
-        "govt_change": "Govt change",
-        "institute_change": "Institute change",
-        "foreign_change": "Foreign change",
-        "public_change": "Public change",
+        "director_change": "Director change %",
+        "govt_change": "Govt change %",
+        "institute_change": "Institute change %",
+        "foreign_change": "Foreign change %",
+        "public_change": "Public change %",
+        "director_latest_pct": "Director latest %",
+        "govt_latest_pct": "Govt latest %",
+        "institute_latest_pct": "Institute latest %",
+        "foreign_latest_pct": "Foreign latest %",
+        "public_latest_pct": "Public latest %",
         "positive_core": "Positive core categories",
         "core_positive_count": "Core positive count",
     }
-
     show_cols = [c for c in rename if c in df.columns]
     st.dataframe(
         df[show_cols].rename(columns=rename),
         use_container_width=True,
         hide_index=True,
     )
-
-
-def _num(v):
-    try:
-        f = float(v)
-        return f if f == f else 0.0
-    except Exception:
-        return 0.0
 
 
 # ============================================================
@@ -613,53 +613,30 @@ with st.sidebar:
     st.header("Settings")
     st.caption(f"BDShare: {'ready' if not BD_ERR else BD_ERR}")
 
-    theme_mode = st.radio(
-        "Appearance",
-        ["Black terminal", "Dark"],
-        horizontal=True,
-        index=0,
-    )
     display_limit = st.selectbox(
         "Ranking rows to display",
-        [25, 50, 100, 200, 364, "All"],
-        index=1,
+        [50, 100, 200, 500, "All"],
+        index=0,
     )
-    st.caption(
-        "Analysis covers the full eligible DSE universe. This only changes "
-        "visible rows."
-    )
-
     min_value_lakh = st.number_input(
         "Minimum traded value (BDT lakh)",
         min_value=0.0,
         max_value=10000.0,
         value=0.0,
         step=1.0,
-        help="Set to zero to disable.",
     )
-
     freshness_days = st.slider(
         "Maximum historical-data age (calendar days)",
-        1,
-        15,
-        FRESHNESS_DAYS,
+        1, 30, FRESHNESS_DAYS,
     )
-
     exclude_mutual_funds = st.checkbox(
         "Exclude mutual funds (symbols ending MF)",
-        value=True,
+        value=False,
     )
-
     refresh_feed_btn = st.button(
         "Refresh DSE live feed",
         type="primary",
         use_container_width=True,
-    )
-
-    st.caption(
-        "Live data: BDShare/DSE current-trade feed. "
-        "StockNow, Amar Stock and Chartstock are third-party sites without "
-        "official APIs; this app does not scrape them."
     )
 
     if refresh_feed_btn:
@@ -673,7 +650,6 @@ with st.sidebar:
 
 if BD_ERR:
     st.error(f"BDShare could not be imported: {BD_ERR}")
-    st.code("pip install -r requirements.txt")
     st.stop()
 
 
@@ -684,8 +660,7 @@ with st.spinner("Checking DSE market feeds..."):
     prices, market_status, market_info, trading_codes, feed_diag = load_live_data()
 
 if prices.empty:
-    st.error("No live or fallback price data returned. Check the DSE feed.")
-    st.json(feed_diag)
+    st.error("No live or fallback price data returned. Check DSE feed.")
     st.stop()
 
 prices["ltp"] = to_number(prices["ltp"])
@@ -703,24 +678,16 @@ st.session_state["price_lookup"] = {
 }
 
 positive_prices = prices[prices["ltp"].notna() & prices["ltp"].gt(0)].copy()
-
 current_feed_prices = positive_prices[
     positive_prices["price_source"].str.lower().eq("current trade feed")
 ].copy()
-
 fallback_prices = positive_prices[
     positive_prices["price_source"].str.lower().str.contains("fallback", na=False)
 ].copy()
 
-missing_or_invalid_prices = len(prices) - len(positive_prices)
-
-valid_prices = current_feed_prices.copy()
-candidates = valid_prices.copy()
-
+candidates = current_feed_prices.copy()
 if exclude_mutual_funds:
-    candidates = candidates[
-        ~candidates["symbol"].str.endswith("MF", na=False)
-    ].copy()
+    candidates = candidates[~candidates["symbol"].str.endswith("MF", na=False)].copy()
 
 if "value" in candidates.columns:
     candidates["ranking_activity"] = to_number(candidates["value"])
@@ -740,7 +707,7 @@ elif "volume" in candidates.columns and to_number(candidates["volume"]).notna().
     ranking_method = "Volume"
 else:
     candidates = candidates.sort_values("symbol")
-    ranking_method = "Symbol (activity field unavailable)"
+    ranking_method = "Symbol"
 
 if (
     min_value_lakh > 0
@@ -751,69 +718,35 @@ if (
         candidates["ranking_activity"] >= min_value_lakh * 100000
     ].copy()
 
-selected_symbols = (
-    candidates["symbol"].dropna().drop_duplicates().tolist()
-)
+selected_symbols = candidates["symbol"].dropna().drop_duplicates().tolist()
 
 
 # ============================================================
-# MARKET INTELLIGENCE
+# MARKET INTELLIGENCE (No raw live feed table)
 # ============================================================
-st.subheader("Market intelligence")
+st.subheader("Market Intelligence")
 
 m1, m2, m3, m4, m5 = st.columns(5)
 m1.metric("Market status", market_status)
-m2.metric("Listed instruments received", f"{len(prices):,}")
+m2.metric("Listed instruments", f"{len(prices):,}")
 m3.metric("Current-feed eligible", f"{len(current_feed_prices):,}")
 m4.metric("Fallback excluded", f"{len(fallback_prices):,}")
-m5.metric("Full analysis universe", f"{len(selected_symbols):,}")
-
-feed1, feed2, feed3, feed4 = st.columns(4)
-feed1.metric("Main feed rows", f"{feed_diag['main_rows']:,}")
-feed2.metric("Fallback feed rows", f"{feed_diag['backup_rows']:,}")
-feed3.metric("Missing / invalid prices", f"{missing_or_invalid_prices:,}")
-feed4.metric("Ranking method", ranking_method)
-
-st.warning(
-    "PRICE-TIME WARNING: The feed does not provide the actual exchange "
-    "trade date/time. 'Current trade feed' means source-labelled current feed "
-    "only; it is NOT timestamp-verified. Fallback prices are excluded from "
-    "ranking. Do not use these prices alone to place trades."
-)
+m5.metric("Analysis universe", f"{len(selected_symbols):,}")
 
 st.info(
-    "Data alignment: the app uses BDShare's DSE feed for consistency. "
-    "StockNow, Amar Stock and Chartstock are not used because they do not "
-    "offer official stable APIs for this app. Use 'Refresh DSE live feed' "
-    "to force a new fetch."
-)
-
-with st.expander("Live feed diagnostics", expanded=False):
-    st.json(feed_diag)
-
-display_cols = [
-    c for c in ["symbol", "ltp", "value", "volume", "price_source"]
-    if c in prices.columns
-]
-st.dataframe(
-    prices[display_cols].head(50).copy(),
-    use_container_width=True,
-    hide_index=True,
+    "DSE alignment: uses BDShare current-trade feed for consistency. "
+    "Live diagnostics are kept inside the sidebar/expander, not on the main workspace."
 )
 
 
 # ============================================================
-# TECHNICAL RANKING
+# TECHNICAL RESEARCH & STOCK RANKING
 # ============================================================
-st.subheader("Technical research & stock ranking")
+st.subheader("Technical Research & Stock Ranking")
 
 for key, default in [
     ("ranking_cache", None),
-    ("diagnostics_cache", None),
-    ("diagnostic_rows_cache", []),
-    ("history_cache_state", {}),
-    ("selected_symbols_cache", []),
-    ("ranking_method_cache", ranking_method),
+    ("watchlist_results_cache", None),
 ]:
     if key not in st.session_state:
         st.session_state[key] = default
@@ -842,14 +775,46 @@ if st.session_state["ranking_cache"] is None:
         )
         st.session_state["ranking_cache"] = persisted_df
 
+if st.session_state["watchlist_results_cache"] is None:
+    w_persisted = db.list_watchlist_rankings()
+    if w_persisted:
+        st.session_state["watchlist_results_cache"] = pd.DataFrame(w_persisted).rename(
+            columns={
+                "symbol": "Symbol",
+                "company": "Company",
+                "updated_at": "Updated",
+                "score": "score",
+                "rating": "rating",
+                "ltp": "LTP",
+                "traded_value": "Traded Value",
+                "volume": "Volume",
+                "price_source": "Price Source",
+                "rsi": "RSI14",
+                "macd": "MACD",
+                "macd_signal": "MACD Signal",
+                "sma20": "SMA20",
+                "sma50": "SMA50",
+                "ema20": "EMA20",
+                "ema50": "EMA50",
+                "volume_ratio": "Volume Ratio",
+                "return_5d": "Return 5D %",
+                "return_20d": "Return 20D %",
+                "volatility_20d": "Volatility 20D %",
+                "close": "Close",
+                "latest_date": "Latest Date",
+                "history_rows": "History Rows",
+            }
+        )
+
+st.caption(
+    "Full-universe technical analysis is NOT executed automatically on page load. "
+    "It displays the last saved ranking until you click Analyze."
+)
+
 run_ranking_btn = st.button(
-    "Run Technical Ranking Now (Full DSE Universe)",
+    "Run Full Universe Technical Analysis (All Companies)",
     type="primary",
     use_container_width=True,
-    help=(
-        "Starts full historical + technical analysis. "
-        "It does NOT run automatically on page load."
-    ),
 )
 
 end_date = now_dhaka().date()
@@ -857,202 +822,94 @@ start_date = end_date - timedelta(days=HISTORY_DAYS)
 
 if run_ranking_btn:
     st.session_state["ranking_cache"] = None
-
-    with st.spinner("Running full technical ranking. Please wait..."):
-        st.write(
-            f"Analysing the FULL eligible universe: {len(selected_symbols)} symbols, "
-            f"ordered by {ranking_method.lower()}. "
-            f"Historical lookback: about {HISTORY_DAYS} calendar days."
-        )
-
+    with st.spinner(f"Analyzing all {len(selected_symbols)} symbols..."):
         ranking_results = []
-        diagnostics = {
-            "selected": len(selected_symbols),
-            "successful_analysis": 0,
-            "no_historical_data": 0,
-            "date_column_missing": 0,
-            "invalid_dates": 0,
-            "stale_historical_data": 0,
-            "future_dates": 0,
-            "insufficient_technical_data": 0,
-            "history_errors": 0,
-        }
-        diagnostic_rows = []
-        history_cache = {}
-
         progress = st.progress(0)
         status_text = st.empty()
 
         for i, symbol in enumerate(selected_symbols):
-            status_text.write(f"Analysing {symbol} ({i + 1}/{len(selected_symbols)})")
+            status_text.write(f"Analyzing {symbol} ({i + 1}/{len(selected_symbols)})")
 
             raw_history, history_error = load_history(
                 symbol, start_date.isoformat(), end_date.isoformat()
             )
-
-            if history_error:
-                diagnostics["history_errors"] += 1
-                diagnostic_rows.append({
-                    "Symbol": symbol,
-                    "Status": "History error",
-                    "Rows": 0,
-                    "Latest date": None,
-                    "Detail": history_error,
-                })
-                progress.progress((i + 1) / max(len(selected_symbols), 1))
-                continue
-
-            if raw_history.empty:
-                diagnostics["no_historical_data"] += 1
-                diagnostic_rows.append({
-                    "Symbol": symbol,
-                    "Status": "No historical data",
-                    "Rows": 0,
-                    "Latest date": None,
-                    "Detail": "No usable date/close rows",
-                })
+            if history_error or raw_history.empty or len(raw_history) < 20:
                 progress.progress((i + 1) / max(len(selected_symbols), 1))
                 continue
 
             latest_date = raw_history["date"].max()
-            today_naive = pd.Timestamp(now_dhaka().date())
-
-            if latest_date > today_naive:
-                diagnostics["future_dates"] += 1
-                diagnostic_rows.append({
-                    "Symbol": symbol,
-                    "Status": "Future date",
-                    "Rows": len(raw_history),
-                    "Latest date": latest_date,
-                    "Detail": "Future observation excluded",
-                })
+            today_ts = pd.Timestamp(now_dhaka().date())
+            if latest_date > today_ts:
                 progress.progress((i + 1) / max(len(selected_symbols), 1))
                 continue
-
-            age_days = (today_naive - latest_date).days
-
+            age_days = (today_ts - latest_date).days
             if age_days > freshness_days:
-                diagnostics["stale_historical_data"] += 1
-                diagnostic_rows.append({
-                    "Symbol": symbol,
-                    "Status": "Stale history",
-                    "Rows": len(raw_history),
-                    "Latest date": latest_date,
-                    "Detail": f"{age_days} calendar days old",
-                })
-                progress.progress((i + 1) / max(len(selected_symbols), 1))
-                continue
-
-            if len(raw_history) < 50:
-                diagnostics["insufficient_technical_data"] += 1
-                diagnostic_rows.append({
-                    "Symbol": symbol,
-                    "Status": "Insufficient history",
-                    "Rows": len(raw_history),
-                    "Latest date": latest_date,
-                    "Detail": f"Only {len(raw_history)} usable rows",
-                })
                 progress.progress((i + 1) / max(len(selected_symbols), 1))
                 continue
 
             technical = calculate_technical_indicators(raw_history)
             result = score_stock(technical)
-
             if result is None:
-                diagnostics["insufficient_technical_data"] += 1
-                diagnostic_rows.append({
-                    "Symbol": symbol,
-                    "Status": "Insufficient indicators",
-                    "Rows": len(raw_history),
-                    "Latest date": latest_date,
-                    "Detail": "Unable to calculate score",
-                })
                 progress.progress((i + 1) / max(len(selected_symbols), 1))
                 continue
 
-            diagnostics["successful_analysis"] += 1
-            history_cache[symbol] = technical
-
             live_row = candidates[candidates["symbol"].eq(symbol)]
-            live = live_row.iloc[0] if not live_row.empty else {}
+            live = live_row.iloc[0] if not live_row.empty else pd.Series(dtype=object)
+
+            # BDShare current trade 'value' is in BDT million; convert to Crore (/10)
+            raw_val = live.get("value", np.nan) if not live.empty else np.nan
+            val_cr = float(raw_val) / 10.0 if pd.notna(raw_val) else np.nan
 
             result["Symbol"] = symbol
-            result["Company"] = (
-                live.get("name", live.get("company_name", ""))
-                if isinstance(live, pd.Series)
-                else ""
+            result["Company"] = str(
+                live.get("name", live.get("company_name", "")) if not live.empty else ""
             )
-            result["LTP"] = (
-                live.get("ltp", np.nan) if isinstance(live, pd.Series) else np.nan
-            )
-            result["Traded Value"] = (
-                live.get("value", np.nan) if isinstance(live, pd.Series) else np.nan
-            )
-            result["Volume"] = (
-                live.get("volume", np.nan) if isinstance(live, pd.Series) else np.nan
-            )
-            result["Price Source"] = (
-                live.get("price_source", "Historical")
-                if isinstance(live, pd.Series)
-                else "Historical"
-            )
+            result["LTP"] = live.get("ltp", np.nan) if not live.empty else np.nan
+            result["Traded Value (Cr)"] = val_cr
+            result["Volume"] = live.get("volume", np.nan) if not live.empty else np.nan
+            result["Price Source"] = live.get("price_source", "Current trade feed") if not live.empty else "Current trade feed"
             result["History Rows"] = len(raw_history)
             result["History Age (days)"] = age_days
             ranking_results.append(result)
 
-            diagnostic_rows.append({
-                "Symbol": symbol,
-                "Status": "Successful analysis",
-                "Rows": len(raw_history),
-                "Latest date": latest_date,
-                "Detail": f"Score {result['score']}",
-            })
             progress.progress((i + 1) / max(len(selected_symbols), 1))
 
         progress.empty()
         status_text.empty()
 
-        ranking = pd.DataFrame(ranking_results)
-
-        if not ranking.empty:
+        if ranking_results:
+            ranking = pd.DataFrame(ranking_results)
             ranking = ranking.sort_values(
-                ["score", "Traded Value"],
+                ["score", "Traded Value (Cr)"],
                 ascending=[False, False],
                 na_position="last",
             ).reset_index(drop=True)
             ranking.insert(0, "Rank", np.arange(1, len(ranking) + 1))
 
-            db.save_technical_ranking(
-                ranking.to_dict(orient="records"),
-                run_date=end_date.isoformat(),
-            )
-
-        st.session_state["ranking_cache"] = ranking
-        st.session_state["diagnostics_cache"] = diagnostics
-        st.session_state["diagnostic_rows_cache"] = diagnostic_rows
-        st.session_state["history_cache_state"] = history_cache
-        st.session_state["selected_symbols_cache"] = selected_symbols
-        st.session_state["ranking_method_cache"] = ranking_method
+            to_db = ranking.rename(
+                columns={"Traded Value (Cr)": "Traded Value"}
+            ).to_dict(orient="records")
+            db.save_technical_ranking(to_db, run_date=end_date.isoformat())
+            st.session_state["ranking_cache"] = ranking
+        else:
+            st.warning("No stocks passed historical/technical filters.")
 
     st.rerun()
 
 ranking_df = st.session_state.get("ranking_cache")
 
 if ranking_df is not None and not ranking_df.empty:
-    st.caption(
-        f"Showing last saved ranking from {now_dhaka().date().isoformat()}. "
-        "Click 'Run Technical Ranking Now' only when you want a fresh full scan."
-    )
-
     if "Rank" not in ranking_df.columns:
         ranking_df.insert(0, "Rank", np.arange(1, len(ranking_df) + 1))
 
     limit = len(ranking_df) if display_limit == "All" else int(display_limit)
 
     preferred_cols = [
-        "Rank", "Symbol", "Company", "score", "rating",
-        "LTP", "Traded Value", "Volume", "rsi",
-        "return_5d", "return_20d", "Price Source",
+        "Rank", "Symbol", "Company", "score", "rating", "Trend Signal",
+        "LTP", "Traded Value (Cr)", "Traded Value", "Volume", "Price Source",
+        "rsi", "macd", "macd_signal", "sma20", "sma50", "ema20", "ema50",
+        "volume_ratio", "return_1d", "return_5d", "return_20d", "volatility_20d",
+        "close", "latest_date", "History Rows",
     ]
     show_cols = [c for c in preferred_cols if c in ranking_df.columns]
 
@@ -1063,40 +920,112 @@ if ranking_df is not None and not ranking_df.empty:
     )
 
     st.download_button(
-        "Download ranking CSV",
+        "Download full ranking CSV",
         data=ranking_df.to_csv(index=False).encode("utf-8"),
         file_name=f"dse_technical_ranking_{date.today().isoformat()}.csv",
         mime="text/csv",
     )
-else:
-    st.info(
-        "No saved technical ranking yet. Click 'Run Technical Ranking Now' "
-        "when you want to analyse the full DSE universe."
+
+    # ---------- Watchlist Selection & Watchlist Table Below ----------
+    st.markdown("### Watchlist (Select from Ranking & Re-analyze)")
+    all_syms = ranking_df["Symbol"].dropna().astype(str).tolist()
+    current_watch_syms = [w["symbol"] for w in db.list_watch()]
+
+    selected_watch = st.multiselect(
+        "Select companies from the ranking above to add to Watchlist",
+        options=all_syms,
+        default=[s for s in current_watch_syms if s in all_syms],
+        key="watchlist_multiselect",
     )
 
-if st.session_state.get("diagnostics_cache"):
-    with st.expander("Ranking diagnostics", expanded=False):
-        st.json(st.session_state["diagnostics_cache"])
-        if st.session_state.get("diagnostic_rows_cache"):
-            st.dataframe(
-                pd.DataFrame(st.session_state["diagnostic_rows_cache"]).head(300),
-                use_container_width=True,
-                hide_index=True,
-            )
+    wc1, wc2 = st.columns(2)
+    with wc1:
+        save_watch_btn = st.button(
+            "Save Watchlist Selection",
+            use_container_width=True,
+        )
+    with wc2:
+        reanalyze_watch_btn = st.button(
+            "Re-analyze Watchlist Stocks Only",
+            type="primary",
+            use_container_width=True,
+        )
+
+    if save_watch_btn:
+        n = db.set_watchlist_symbols(selected_watch)
+        st.success(f"Saved {n} companies to Watchlist.")
+
+    if reanalyze_watch_btn:
+        if not selected_watch:
+            st.warning("Select at least one stock for Watchlist first.")
+        else:
+            db.set_watchlist_symbols(selected_watch)
+            with st.spinner("Re-analyzing Watchlist stocks..."):
+                w_rows = []
+                for sym in selected_watch:
+                    raw_history, history_error = load_history(
+                        sym, start_date.isoformat(), end_date.isoformat()
+                    )
+                    if history_error or raw_history.empty or len(raw_history) < 20:
+                        continue
+                    technical = calculate_technical_indicators(raw_history)
+                    result = score_stock(technical)
+                    if result is None:
+                        continue
+                    live_row = candidates[candidates["symbol"].eq(sym)]
+                    live = live_row.iloc[0] if not live_row.empty else pd.Series(dtype=object)
+                    raw_val = live.get("value", np.nan) if not live.empty else np.nan
+                    val_cr = float(raw_val) / 10.0 if pd.notna(raw_val) else np.nan
+
+                    result["Symbol"] = sym
+                    result["Company"] = str(
+                        live.get("name", live.get("company_name", "")) if not live.empty else ""
+                    )
+                    result["LTP"] = live.get("ltp", np.nan) if not live.empty else np.nan
+                    result["Traded Value"] = val_cr
+                    result["Volume"] = live.get("volume", np.nan) if not live.empty else np.nan
+                    result["Price Source"] = live.get("price_source", "Current trade feed") if not live.empty else "Current trade feed"
+                    result["History Rows"] = len(raw_history)
+                    w_rows.append(result)
+
+                if w_rows:
+                    w_df = pd.DataFrame(w_rows).sort_values("score", ascending=False).reset_index(drop=True)
+                    w_df.insert(0, "Rank", np.arange(1, len(w_df) + 1))
+                    db.save_watchlist_rankings(w_df.to_dict(orient="records"))
+                    st.session_state["watchlist_results_cache"] = w_df
+                    st.success("Watchlist re-analysis completed.")
+                else:
+                    st.warning("No watchlist stocks produced valid technical results.")
+
+    watch_df = st.session_state.get("watchlist_results_cache")
+    if watch_df is not None and not watch_df.empty:
+        st.markdown("##### Watchlist Analysis Table")
+        w_cols = [
+            c for c in [
+                "Rank", "Symbol", "Company", "score", "rating", "LTP",
+                "Traded Value", "Volume", "RSI14", "MACD", "MACD Signal",
+                "SMA20", "SMA50", "EMA20", "EMA50", "Volume Ratio",
+                "Return 5D %", "Return 20D %", "Volatility 20D %", "Close", "Latest Date",
+            ]
+            if c in watch_df.columns
+        ]
+        st.dataframe(watch_df[w_cols], use_container_width=True, hide_index=True)
+    else:
+        st.info("No Watchlist analysis saved yet. Select stocks above and click Re-analyze Watchlist Stocks Only.")
+else:
+    st.info("No saved ranking yet. Click 'Run Full Universe Technical Analysis' to start.")
 
 
 # ============================================================
-# STOCK EXPLORER
+# STOCK RESEARCH & CHARTS
 # ============================================================
-st.subheader("Stock research & charts")
+st.subheader("Stock Research & Charts")
 
-explorer_options = []
+explorer_options = selected_symbols
 if ranking_df is not None and not ranking_df.empty and "Symbol" in ranking_df.columns:
     explorer_options = ranking_df["Symbol"].dropna().astype(str).tolist()
-if not explorer_options:
-    explorer_options = selected_symbols
 
-selected_symbol = None
+selected_symbol = ""
 selected_history = pd.DataFrame()
 
 if explorer_options:
@@ -1117,12 +1046,7 @@ if explorer_options:
     news_df, news_error = load_news()
 
     selected_history = history
-
-    profile = (
-        stock_helpers.extract_profile(details)
-        if details is not None
-        else {}
-    )
+    profile = stock_helpers.extract_profile(details)
     company_name = profile.get("company_name", "") or ""
 
     if company_name:
@@ -1130,49 +1054,27 @@ if explorer_options:
     else:
         st.markdown(f"### {selected_symbol}")
 
-    if detail_error:
-        st.caption(f"Company details error: {detail_error}")
-    if pe_error:
-        st.caption(f"P/E data error: {pe_error}")
-    if news_error:
-        st.caption(f"News error: {news_error}")
-
     tab1, tab2, tab3, tab4 = st.tabs(
-        ["Overview & fundamentals", "Charts & recent indicators",
-         "Shareholding", "News & profile"]
+        ["Overview & Fundamentals", "Charts & Recent Indicators", "Shareholding", "News & Profile"]
     )
 
     with tab1:
-        if details is not None:
-            stock_helpers.render_fundamentals(
-                details, pe_df, selected_symbol, history
-            )
-        else:
-            st.info("No company details returned by the provider.")
+        stock_helpers.render_fundamentals(details, pe_df, selected_symbol, history)
 
     with tab2:
         if history_error:
             st.warning(f"History error: {history_error}")
-
         if not history.empty:
             technical = calculate_technical_indicators(history)
-
             stock_helpers.render_candlestick(selected_symbol, technical)
 
             if not technical.empty:
                 last = technical.iloc[-1]
-
-                stock_label = (
-                    f"{selected_symbol} — {company_name}"
-                    if company_name
-                    else selected_symbol
-                )
-
+                stock_label = f"{selected_symbol} — {company_name}" if company_name else selected_symbol
                 recent = pd.DataFrame([
                     {
-                        "Stock": stock_label,
+                        "Stock Name": stock_label,
                         "Symbol": selected_symbol,
-                        "Company": company_name,
                         "Date": last.get("date"),
                         "Close": last.get("close"),
                         "RSI14": last.get("RSI14"),
@@ -1187,116 +1089,268 @@ if explorer_options:
                         "Return 20D %": last.get("Return_20D"),
                     }
                 ])
-
-                st.markdown("##### Recent technical indicators")
-                st.dataframe(
-                    recent,
-                    use_container_width=True,
-                    hide_index=True,
-                )
+                st.markdown("##### Recent Technical Indicators")
+                st.dataframe(recent, use_container_width=True, hide_index=True)
 
             stock_helpers.render_price_table(history, last_n=90)
             stock_helpers.render_seasonality(history)
         else:
-            st.info("No usable historical data returned for this stock.")
+            st.info("No usable historical data returned.")
 
     with tab3:
         stock_helpers.render_shareholding(details)
 
     with tab4:
         stock_helpers.render_news_cards(news_df, selected_symbol)
-        if details is not None:
-            stock_helpers.render_profile(details)
-else:
-    st.info("No symbols available for research.")
+        stock_helpers.render_profile(details)
 
 
 # ============================================================
 # SHAREHOLDING MOVEMENT SCANNER
 # ============================================================
-st.subheader("Shareholding movement scanner")
+st.subheader("Shareholding Movement Scanner")
 st.caption(
     "Scans company shareholding tables for changes between reported periods. "
-    "Positive changes in director, government, institutional and foreign "
-    "holdings are treated as positive; public holding change is displayed "
-    "but not scored. Results are saved to the database."
+    "Positive changes in director, government, institutional and foreign holdings "
+    "are treated as positive; public holding change is displayed but not scored."
 )
 
 latest_scan_date = db.latest_ownership_scan_date()
-saved_scan_rows = (
-    db.list_ownership_scans(latest_scan_date) if latest_scan_date else []
-)
+saved_scan_rows = db.list_ownership_scans(latest_scan_date) if latest_scan_date else []
+
+scan_btn = st.button("Scan DSE Universe for Ownership Changes", key="ownership_scan_button")
+
+if scan_btn:
+    if not selected_symbols:
+        st.warning("No eligible symbols available.")
+    else:
+        with st.spinner("Scanning company shareholding tables..."):
+            scan_rows = []
+            progress = st.progress(0)
+            status_text = st.empty()
+
+            for i, symbol in enumerate(selected_symbols):
+                status_text.write(f"Scanning ownership: {symbol} ({i + 1}/{len(selected_symbols)})")
+                details, detail_error = load_company_details(symbol)
+                if not detail_error and details is not None:
+                    rec = ownership.scan_symbol_ownership(symbol, details)
+                    if rec:
+                        scan_rows.append(rec)
+                progress.progress((i + 1) / max(len(selected_symbols), 1))
+
+            progress.empty()
+            status_text.empty()
+
+            if scan_rows:
+                scan_rows.sort(key=lambda x: x.get("_sort_score", 0), reverse=True)
+                for idx, r in enumerate(scan_rows, start=1):
+                    r["Rank"] = idx
+
+                saved_n = db.save_ownership_scan(
+                    now_dhaka().date().isoformat(), scan_rows
+                )
+                st.success(f"Saved {saved_n} ownership records.")
+                st.rerun()
+            else:
+                st.warning(
+                    "Provider returned no comparable multi-period shareholding tables "
+                    "for the scanned symbols."
+                )
 
 if saved_scan_rows:
     st.caption(
-        f"Latest saved scan: {latest_scan_date} — "
-        f"{len(saved_scan_rows)} companies. "
-        "This table is shown on page load."
+        f"Showing latest saved scan: {latest_scan_date} ({len(saved_scan_rows)} companies)"
     )
     render_ownership_heatmap(saved_scan_rows)
     render_ownership_table(saved_scan_rows)
 else:
     st.info(
-        "No saved ownership scan yet. Click the scan button once; after that "
-        "the latest saved table will appear automatically on every page load."
+        "No saved ownership scan found yet. Click 'Scan DSE Universe for Ownership Changes' above; "
+        "after scanning, the table will remain visible on every page load."
     )
 
-scan_btn = st.button(
-    "Scan DSE universe for ownership changes",
-    key="ownership_scan_button",
-)
 
-if scan_btn:
-    if not selected_symbols:
-        st.warning("No eligible symbols available for scanning.")
+# ============================================================
+# PRIVATE AI RESEARCH DESK (GROK / GROQ)
+# ============================================================
+st.divider()
+st.subheader("Private AI Research Desk")
+st.caption("Powered by DSE Investment Genius (Groq / Grok-style reasoning) · Educational research only")
+
+api_key = _read_app_secret("GROQ_API_KEY")
+assistant_password = _read_app_secret("AI_ASSISTANT_PASSWORD")
+groq_model = _read_app_secret("GROQ_MODEL", "llama-3.3-70b-versatile")
+
+if not api_key or not assistant_password:
+    st.warning("Add GROQ_API_KEY and AI_ASSISTANT_PASSWORD in Streamlit Secrets.")
+else:
+    if "ai_assistant_authenticated" not in st.session_state:
+        st.session_state.ai_assistant_authenticated = False
+    if "ai_assistant_messages" not in st.session_state:
+        st.session_state.ai_assistant_messages = []
+
+    if not st.session_state.ai_assistant_authenticated:
+        with st.form("ai_assistant_login_form"):
+            entered_password = st.text_input("Private assistant password", type="password")
+            login_clicked = st.form_submit_button("Unlock AI assistant")
+        if login_clicked:
+            if hmac.compare_digest(entered_password, assistant_password):
+                st.session_state.ai_assistant_authenticated = True
+                st.rerun()
+            else:
+                st.error("Incorrect password.")
     else:
-        with st.spinner("Scanning company shareholding tables..."):
-            rows = []
-            progress = st.progress(0)
-            status_text = st.empty()
+        if st.button("Lock assistant", key="ai_lock_button"):
+            st.session_state.ai_assistant_authenticated = False
+            st.session_state.ai_assistant_messages = []
+            st.rerun()
 
-            for i, symbol in enumerate(selected_symbols):
-                status_text.write(
-                    f"Scanning ownership: {symbol} "
-                    f"({i + 1}/{len(selected_symbols)})"
+        for message in st.session_state.ai_assistant_messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+
+        user_prompt = st.chat_input(
+            "Ask anything about rankings, stocks, watchlist, ownership, risk, portfolio..."
+        )
+
+        if user_prompt:
+            clean_prompt = user_prompt.strip()[:3500]
+            st.session_state.ai_assistant_messages.append(
+                {"role": "user", "content": clean_prompt}
+            )
+            with st.chat_message("user"):
+                st.markdown(clean_prompt)
+
+            ranking_df_ctx = (
+                st.session_state.get("ranking_cache")
+                if isinstance(st.session_state.get("ranking_cache"), pd.DataFrame)
+                else pd.DataFrame()
+            )
+
+            market_summary = {}
+            try:
+                if isinstance(prices, pd.DataFrame) and not prices.empty:
+                    trade_sum = stock_helpers.to_num(prices["trade"]).sum() if "trade" in prices.columns else None
+                    vol_sum = stock_helpers.to_num(prices["volume"]).sum() if "volume" in prices.columns else None
+                    val_sum = stock_helpers.to_num(prices["value"]).sum() if "value" in prices.columns else None
+                    chg = stock_helpers.to_num(prices["change"]) if "change" in prices.columns else pd.Series(dtype=float)
+                    market_summary = {
+                        "total_trades": int(trade_sum) if pd.notna(trade_sum) else None,
+                        "total_volume": float(vol_sum) if pd.notna(vol_sum) else None,
+                        "total_value_million_bdt": round(float(val_sum), 2) if pd.notna(val_sum) else None,
+                        "advanced": int((chg > 0).sum()),
+                        "declined": int((chg < 0).sum()),
+                        "unchanged": int((chg == 0).sum()),
+                    }
+            except Exception:
+                pass
+
+            ranking_top = []
+            if not ranking_df_ctx.empty:
+                cols = [
+                    c for c in [
+                        "Rank", "Symbol", "score", "rating", "Trend Signal",
+                        "LTP", "Traded Value (Cr)", "rsi", "return_5d",
+                        "return_20d", "close"
+                    ] if c in ranking_df_ctx.columns
+                ]
+                ranking_top = (
+                    ranking_df_ctx.head(30)[cols]
+                    .round(2)
+                    .replace({np.nan: None})
+                    .to_dict(orient="records")
                 )
 
-                details, detail_error = load_company_details(symbol)
+            selected_info = {"symbol": selected_symbol}
+            try:
+                if selected_symbol and isinstance(selected_history, pd.DataFrame) and not selected_history.empty:
+                    last = selected_history.iloc[-1]
+                    selected_info.update({
+                        "latest_close": float(last.get("close")) if pd.notna(last.get("close")) else None,
+                        "rsi": float(last.get("RSI14"))
+                        if "RSI14" in selected_history.columns and pd.notna(last.get("RSI14"))
+                        else None,
+                    })
+            except Exception:
+                pass
 
-                if detail_error or details is None:
-                    progress.progress((i + 1) / max(len(selected_symbols), 1))
-                    continue
+            portfolio_ctx = ""
+            try:
+                price_lookup = st.session_state.get("price_lookup", {})
+                if price_lookup:
+                    portfolio_ctx = build_portfolio_context(price_lookup)
+            except Exception:
+                portfolio_ctx = ""
 
-                try:
-                    res = ownership.find_shareholding_changes(details)
-                except Exception:
-                    res = None
+            context = {
+                "retrieved_at_dhaka": now_dhaka().isoformat(),
+                "selected_symbol": selected_symbol,
+                "market_summary": market_summary,
+                "ranking_top_30": ranking_top,
+                "selected_stock": selected_info,
+                "latest_ownership_scan_date": latest_scan_date,
+                "ownership_scanned_rows_count": len(saved_scan_rows),
+            }
 
-                if not res:
-                    progress.progress((i + 1) / max(len(selected_symbols), 1))
-                    continue
+            system_prompt = f"""
+You are DSE Investment Genius — a private institutional-grade equity research analyst specializing in the Dhaka Stock Exchange (DSE), Bangladesh.
 
-                changes = res.get("changes", {}) or {}
-                latest_values = res.get("latest_values", {}) or {}
+Strict rules:
+1. Use ONLY the data provided in CONTEXT. If missing, say "Data not available".
+2. Priority order: Liquidity (Traded Value) -> Ownership quality -> Technical strength -> Sector -> Valuation.
+3. Confirmed foreign + institutional buying is a positive signal; be skeptical of pure retail momentum.
+4. Every stock idea must include: Action (Buy / Hold / Watch / Avoid), Confidence (Low/Medium/High), Time horizon, Key reasons, Key risks.
+5. Educational research only, not buy/sell instructions.
 
-                core = [
-                    ("director", "Director"),
-                    ("govt", "Govt"),
-                    ("institute", "Institute"),
-                    ("foreign", "Foreign"),
+CONTEXT:
+{json.dumps(context, indent=2, default=str)}
+
+{portfolio_ctx}
+"""
+
+            chat_messages = [{"role": "system", "content": system_prompt}]
+            chat_messages += st.session_state.ai_assistant_messages[-12:]
+
+            try:
+                from groq import Groq
+
+                client = Groq(api_key=api_key)
+                candidate_models = [
+                    groq_model,
+                    "llama-3.3-70b-versatile",
+                    "llama3-70b-8192",
+                    "mixtral-8x7b-32768",
                 ]
+                # Deduplicate while preserving order
+                seen = set()
+                models_to_try = [m for m in candidate_models if m and not (m in seen or seen.add(m))]
 
-                positive_core = [
-                    label
-                    for key, label in core
-                    if _num(changes.get(key, 0)) > 0
-                ]
-                core_count = len(positive_core)
+                answer = None
+                last_exc = None
+                with st.chat_message("assistant"):
+                    with st.spinner("DSE Investment Genius is analysing..."):
+                        for model_id in models_to_try:
+                            try:
+                                completion = client.chat.completions.create(
+                                    model=model_id,
+                                    messages=chat_messages,
+                                    temperature=0.25,
+                                    max_tokens=1800,
+                                )
+                                answer = completion.choices[0].message.content or "Empty response."
+                                break
+                            except Exception as m_exc:
+                                last_exc = m_exc
+                                continue
 
-                positive_sum = sum(
-                    _num(changes.get(key, 0))
-                    for key, _ in core
-                    if _num(changes.get(key, 0)) > 0
-                )
+                    if answer:
+                        st.markdown(answer)
+                    else:
+                        st.error(f"Groq AI request failed: {last_exc}")
 
-                rows
+                if answer:
+                    st.session_state.ai_assistant_messages.append(
+                        {"role": "assistant", "content": answer}
+                    )
+            except Exception as exc:
+                st.error(f"AI request failed: {exc}")
