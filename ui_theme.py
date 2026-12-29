@@ -47,6 +47,15 @@ def render_shell(active="Overview"):
             ("pages/10_AI_Accuracy.py","AI Accuracy","◎"),
         ]
         for path,label,icon in links:
-            st.page_link(path, label=label, icon=icon)
+            # Keep page rendering resilient if hosted Streamlit cannot resolve
+            # a page_link during multipage startup.
+            try:
+                st.page_link(path, label=label, icon=icon)
+            except Exception:
+                if st.button(f"{icon}  {label}", key=f"nav_{path}", use_container_width=True):
+                    try:
+                        st.switch_page(path)
+                    except Exception as exc:
+                        st.error(f"Unable to open {label}: {exc}")
         st.divider()
         st.caption("Bangladesh equity research · BDT")
