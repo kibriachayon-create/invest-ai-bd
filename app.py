@@ -85,12 +85,16 @@ def as_frame(value):
         return value.copy()
     if isinstance(value, dict):
         try:
-            return pd.DataFrame(value)
+            df = pd.DataFrame([value])
+            df.columns = [str(c) for c in df.columns]
+            return df
         except Exception:
-            return pd.DataFrame([value])
+            return pd.DataFrame()
     if isinstance(value, (list, tuple)):
         try:
-            return pd.DataFrame(value)
+            df = pd.DataFrame(value)
+            df.columns = [str(c) for c in df.columns]
+            return df
         except Exception:
             return pd.DataFrame()
     return pd.DataFrame()
