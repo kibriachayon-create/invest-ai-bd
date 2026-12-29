@@ -278,3 +278,62 @@ def find_shareholding_changes(details):
         if res:
             return res
     return None
+
+
+def scan_symbol_ownership(symbol, details):
+    """Return an auditable ownership-change record only when comparable periods exist."""
+    result = find_shareholding_changes(details)
+    if not result or not result.get("exact_changes"):
+        return None
+    changes = result.get("changes") or {}
+    latest = result.get("latest_values") or {}
+    if not changes:
+        return None
+    categories = {
+        "director": "Director",
+        "government": "Govt",
+        "govt": "Govt",
+        "institute": "Institute",
+        "institution": "Institute",
+        "foreign": "Foreign",
+        "public": "Public",
+    }
+    normalized = {}
+    for key, value in changes.items():
+        k = str(key).lower()
+        for token, label in categories.items():
+            if token in k:
+                normalized[label] = _to_num(value)
+                break
+    # Require at least one explicitly comparable core category.
+    core = [k for k in ("Director", "Govt", "Institute", "Foreign") if k in normalized and pd.notna(normalized[k])]
+    if not core:
+        return None
+    positive = [k for k in core if normalized[k] > 0]
+    latest_norm = {}
+    for key, value in latest.items():
+        k = str(key).lower()
+        for token, label in categories.items():
+            if token in k:
+                latest_norm[label] = _to_num(value)
+                break
+    latest_date = result.get("latest_date")
+    previous_date = result.get("prev_date")
+    return {
+        "Symbol": str(symbol).upper(),
+        "Latest date": str(latest_date.date() if hasattr(latest_date, "date") else latest_date or ""),
+        "Previous date": str(previous_date.date() if hasattr(previous_date, "date") else previous_date or ""),
+        "Director change": normalized.get("Director"),
+        "Govt change": normalized.get("Govt"),
+        "Institute change": normalized.get("Institute"),
+        "Foreign change": normalized.get("Foreign"),
+        "Public change": normalized.get("Public"),
+        "Director latest %": latest_norm.get("Director"),
+        "Govt latest %": latest_norm.get("Govt"),
+        "Institute latest %": latest_norm.get("Institute"),
+        "Foreign latest %": latest_norm.get("Foreign"),
+        "Public latest %": latest_norm.get("Public"),
+        "Positive core categories": ", ".join(positive),
+        "Core positive count": len(positive),
+        "_sort_score": sum(max(float(normalized[k]), 0.0) for k in core),
+    }

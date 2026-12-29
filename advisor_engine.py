@@ -57,9 +57,19 @@ def _find_metric(flat: dict[str, Any], patterns: list[str]) -> float:
     return float("nan")
 
 
-def extract_fundamentals(details: Any, pe_data: Any = None) -> dict[str, float]:
+def extract_fundamentals(details: Any, pe_data: Any = None, symbol: str | None = None) -> dict[str, float]:
     flat = _flatten(details)
-    flat.update(_flatten(pe_data, "pe"))
+    # Never use the first row of a market-wide P/E table for another symbol.
+    if pe_data is not None and symbol:
+        frame = pe_data.copy() if isinstance(pe_data, pd.DataFrame) else pd.DataFrame(pe_data)
+        if not frame.empty:
+            frame.columns = [str(c).strip().lower().replace(" ", "_") for c in frame.columns]
+            symbol_col = next((c for c in frame.columns if c in ("symbol", "trading_code", "code", "tradingcode")), None)
+            if symbol_col:
+                matched = frame[frame[symbol_col].astype(str).str.upper().str.strip().eq(str(symbol).upper().strip())]
+                if len(matched) == 1:
+                    flat.update(_flatten(matched.iloc[0].to_dict(), "pe"))
+            # Without an identifiable symbol column, the market-wide P/E payload is ambiguous.
     return {
         "eps": _find_metric(flat, [r"\beps\b", r"earnings per share"]),
         "pe": _find_metric(flat, [r"\bp e\b", r"price earnings", r"price earning"]),
@@ -118,7 +128,7 @@ def score_long_term(fundamentals: dict[str, float]) -> dict[str, Any]:
         ("Revenue growth", "revenue_growth"), ("Profit growth", "profit_growth"),
         ("Dividend", "dividend")
     ] if not np.isfinite(f[key])]
-    rating = "Insufficient data" if score is None or weight_available < 35 else (
+    rating = "Insufficient data" if score is None or weight_available < 70 else (
         "Strong fundamentals" if score >= 80 else "Positive fundamentals" if score >= 65
         else "Mixed fundamentals" if score >= 50 else "Weak fundamentals")
     reasons = [x[2] for x in parts.values()]
@@ -130,6 +140,8 @@ def score_short_term(history: pd.DataFrame) -> dict[str, Any] | None:
     if history is None or history.empty or "close" not in history:
         return None
     df = history.copy()
+    from common import add_indicators
+    df = add_indicators(df)
     if "date" in df.columns:
         df = df.sort_values("date")
     else:

@@ -835,3 +835,36 @@ def list_watchlist_rankings():
         return conn.execute(
             "SELECT * FROM watchlist_rankings ORDER BY score DESC"
         ).fetchall()
+
+
+def _ensure_ai_advice_table():
+    with get_conn() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS ai_advice (
+            id TEXT PRIMARY KEY, run_at TEXT NOT NULL, symbol TEXT NOT NULL,
+            model TEXT, action TEXT, confidence TEXT, score DOUBLE PRECISION,
+            advice_text TEXT, raw_json TEXT)""")
+
+
+def get_latest_ai_advice(symbol):
+    _ensure_ai_advice_table()
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT run_at,symbol,model,action,confidence,score,advice_text,raw_json "
+            "FROM ai_advice WHERE symbol=? ORDER BY run_at DESC LIMIT 1",
+            (str(symbol).upper(),)
+        ).fetchone()
+
+
+def save_ai_advice(run_at, symbol, model, action, confidence, score=None,
+                   advice_text="", raw_json=""):
+    import uuid
+    _ensure_ai_advice_table()
+    advice_id=uuid.uuid4().hex
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO ai_advice (id,run_at,symbol,model,action,confidence,score,advice_text,raw_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (advice_id,str(run_at),str(symbol).upper(),str(model),str(action),
+             str(confidence),_safe_float(score),str(advice_text),str(raw_json))
+        )
+    return advice_id

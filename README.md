@@ -1,68 +1,93 @@
-# INVEST-AI BD v4.1.2
+# INVEST-AI BD v4.9.0
 
-## Deploy
-1. Back up the current GitHub repository.
-2. Extract this ZIP and copy `app.py` and `requirements.txt` into the repository root, replacing the old files.
-3. Commit and push; Streamlit Cloud will redeploy.
-4. Keep existing Streamlit Secrets; never put API keys in source code.
+Bangladesh DSE research and portfolio dashboard built with Streamlit and BDShare.
 
-## Included
-- Full eligible current-feed DSE universe technical ranking (not capped at 100); display limit affects only visible rows.
-- Stock explorer with all scalar and tabular company details returned by BDShare, plus latest P/E data where available.
-- On-demand DSE-wide ownership movement scan. It ranks only explicit provider-returned change fields for director, government, institutional and foreign holdings; public holding is displayed when present. Missing or single-period data is not converted into a change.
-- Five-model AI comparison (ChatGPT/OpenAI, Claude/Anthropic, Grok/xAI, DeepSeek and Gemini) when corresponding keys are configured; sends the complete eligible DSE technical-ranking universe rather than only the top 60 rows. Model IDs are configurable in Streamlit Secrets.
-- Private Groq AI assistant, dark/light appearance, responsive layout, CSV exports, diagnostics and session watchlist.
+## Main features
+
+- Main dashboard: market snapshot, technical ranking, stock explorer and research assistant.
+- Market Intelligence (`pages/12_Market_Intelligence.py`): market breadth, chart studio, candlesticks/close charts, SMA/EMA/Bollinger overlays, RSI, MACD, stochastic, ATR, volume, chart drawing annotations, up-to-five-stock indexed comparison, technical screener and CSV exports.
+- Top 10 Investment Picks (`pages/13_Top_10_Investment_Picks.py`): full provider trading-code/current-feed union scan, fundamental/technical/liquidity scoring, explicit eligibility checks, full scan audit trail, saved scan history and optional AI explanations.
+- Financial Advisor (`pages/11_Financial_Advisor.py`): separate short-term and long-term research views.
+- Stock Research (`pages/1_Stock_Research.py`): company details, chart, fundamentals, shareholding, news and on-demand AI advice.
+- Portfolio and watchlist tools with SQLite or configured PostgreSQL persistence.
+- AI Accuracy page evaluates only completed forward trading-session horizons; immature horizons remain pending.
+
+## Combined Top 10 methodology
+
+The current deterministic base score is:
+
+`Fundamental 55% + Technical 30% + Liquidity 15%`
+
+- Fundamental score uses the available EPS, P/E, NAV, ROE, ROA, debt/equity, operating cash flow, revenue growth, profit growth and dividend fields.
+- P/E is accepted only from a record explicitly matched to the requested trading code.
+- Negative debt/equity is treated as ambiguous and not rewarded.
+- Fundamental coverage must be at least 70%, and EPS must be positive.
+- Technical history requires at least 55 observations and must not be more than 10 calendar days stale.
+- Liquidity uses the median of daily close × volume as a BDT proxy. It is not treated as verified exchange traded value.
+- Fallback/unverified prices are not eligible for the Top 10.
+- Ownership is not included in the score until comparable provider data can be verified.
+- Scores and weights are initial research parameters, not historically validated predictors. Sector-specific valuation, reporting-period alignment and point-in-time backtesting remain future work.
+
+The scan is sequential to avoid overwhelming BDShare. The discovered universe is the union of the provider trading-code list and current price feed; this does not independently prove every instrument is an ordinary listed equity. Instrument classification and complete exchange-wide coverage remain limitations.
+
+## Data and provider limitations
+
+- BDShare is the primary market-data source. Availability, historical coverage, response shape and update timing depend on the provider.
+- Provider retrieval time is not necessarily the exchange's last-trade timestamp.
+- Historical charting is daily, not tick-by-tick.
+- Provider traded-value units are displayed as received until verified; the screener's close × volume liquidity metric is explicitly labelled a proxy.
+- Fundamental units and reporting dates can vary by company. Generic score thresholds are not sector-adjusted.
+- Missing data is not imputed. Candidates that fail eligibility are excluded and retained in the scan audit.
+- AI explanations are optional and cannot change numerical scores or ranking. If Groq is unavailable, rule-based explanations are shown.
 
 ## Secrets
-Required for private Groq assistant:
+
+For the private Groq assistant and AI explanations:
+
 ```toml
-GROQ_API_KEY = "your-existing-groq-key"
+GROQ_API_KEY = "your-groq-key"
 AI_ASSISTANT_PASSWORD = "your-private-password"
 ```
-Optional provider keys:
-```toml
-OPENAI_API_KEY = "..."
-OPENAI_MODEL = "gpt-6.1-terra"
-ANTHROPIC_API_KEY = "..."
-ANTHROPIC_MODEL = "claude-sonnet-5-6"
-XAI_API_KEY = "..."
-XAI_MODEL = "grok-4.7"
-DEEPSEEK_API_KEY = "..."
-DEEPSEEK_MODEL = "deepseek-flash"
-GEMINI_API_KEY = "..."
-GEMINI_MODEL = "gemini-3.8-flash"
-```
-Optional model overrides: `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL`, `GEMINI_MODEL`.
 
-## Important data limitations
-- Ownership movement ranking requires explicit comparable change fields in BDShare company-detail responses. If the source returns only a single-period ownership snapshot or no ownership data, the scanner reports that no valid ranking can be produced.
-- Fundamental fields vary by company and by source availability; the explorer displays what BDShare actually returns and does not manufacture missing ratios.
-- Full-universe historical analysis and ownership scanning can take several minutes and depend on BDShare availability/rate limits. Ownership scan is on-demand and cached company details may be reused.
-- Fallback prices are excluded from technical ranking. BDShare current-feed retrieval time is not necessarily the exchange trade timestamp.
-- Five-model comparison is opt-in; only configured providers are called after the user presses the button. It sends the complete eligible technical-ranking table, which may increase token usage and API charges. Model output is advisory and should be independently checked.
-- Watchlist is session-only.
+Optional Gemini key for the individual stock-advice page:
+
+```toml
+GEMINI_API_KEY = "your-gemini-key"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+```
+
+Never commit API keys to the repository.
 
 ## Run locally
-`pip install -r requirements.txt` then `streamlit run app.py`.
 
-Educational research only. Historical indicators are backward-looking, not forecasts or buy/sell instructions.
-## Portfolio assistant (v4.2)
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
 
-New pages:
-- `pages/5_Portfolio.py` — transaction ledger, holdings, unrealized/realized P/L,
-  equity curve, risk rules, portfolio-aware AI prompt.
-- `pages/6_Watchlist.py` — persistent watchlist (survives session).
+## Tests
 
-New modules:
-- `db.py` — SQLite storage (transactions, watchlist, snapshots).
-- `risk.py` — concentration + stop-loss checks.
-- `ai_context.py` — injects portfolio summary into AI prompts.
+```bash
+python -m pip install pandas numpy
+python -m unittest discover -s tests -v
+```
 
-### Persistence note
-SQLite file `invest_ai.db` is wiped on Streamlit Cloud redeploy.
-For long-term storage, set `INVEST_DB_PATH` to a mounted volume or swap
-`get_conn()` in `db.py` to Postgres (Supabase free tier).
+GitHub Actions runs the scoring unit tests on feature-branch pushes and pull requests.
 
-### Price feed
-The Portfolio page reads `st.session_state["price_lookup"]`.
-Populate it in your data-fetch code before navigating to the page.
+## Persistence
+
+The repository's configured database connection supports SQLite by default and PostgreSQL when `DATABASE_URL` is configured. On ephemeral hosting, local SQLite data may be lost when the app container is rebuilt; use persistent storage or PostgreSQL for durable scan history.
+
+## Release notes
+
+### v4.9.0 — Market & Investment Intelligence foundation
+- Added a chart-first Market Intelligence page.
+- Added deterministic combined scoring and full scan orchestration.
+- Added Top 10 Investment Picks with coverage-aware eligibility.
+- Added saved scan runs and optional evidence-constrained AI explanations.
+- Standardized shared technical indicators.
+- Fixed symbol-specific P/E matching in the advisor.
+- Repaired ownership scan, portfolio risk, provider call and saved AI advice integration points.
+- Excluded incomplete prediction horizons from AI accuracy results.
+
+Educational research and decision support only. This application does not provide guaranteed forecasts or personalized financial advice.

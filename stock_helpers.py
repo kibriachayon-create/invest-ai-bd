@@ -90,15 +90,10 @@ def _normalize_pe_df(pe_df, symbol):
         hit = df[df[sc].astype(str).str.upper().str.strip().eq(str(symbol).upper())]
         if not hit.empty:
             return {f"P/E {str(k)}": v for k, v in hit.iloc[0].items() if pd.notna(v)}
-        # If no direct match, return first row only if df is small single-row snapshot
-        if len(df) == 1:
-            return {f"P/E {str(k)}": v for k, v in df.iloc[0].items() if pd.notna(v)}
+        # A symbol-bearing table must match the requested symbol exactly.
         return {}
 
-    # If no symbol column exists (e.g., dict converted with integer columns 0,1,2...)
-    if len(df) == 1:
-        return {f"P/E {str(k)}": v for k, v in df.iloc[0].items() if pd.notna(v)}
-
+    # Without a symbol key, do not assign an unverified P/E row to a company.
     return {}
 
 
@@ -248,7 +243,14 @@ def render_news_cards(news_df, symbol):
     if news_df is None or not isinstance(news_df, pd.DataFrame) or news_df.empty:
         st.info("No news returned by provider.")
         return
-    st.dataframe(news_df.head(30), use_container_width=True, hide_index=True)
+    view = news_df.copy()
+    symbol_cols = [c for c in view.columns if str(c).strip().lower() in ("symbol", "trading_code", "code", "ticker")]
+    if symbol_cols:
+        view = view[view[symbol_cols[0]].astype(str).str.upper().str.strip().eq(str(symbol).upper().strip())]
+    if view.empty:
+        st.info(f"No news specifically tagged to {symbol} was returned.")
+        return
+    st.dataframe(view.head(30), use_container_width=True, hide_index=True)
 
 
 def render_profile(details):
@@ -260,3 +262,36 @@ def render_profile(details):
         return
     for k, v in list(flat.items())[:60]:
         st.write(f"**{k}:** {v}")
+
+
+def call_provider(provider, api_key, model, prompt, timeout=60):
+    """Call only the explicitly selected AI provider; return its text response."""
+    provider_name = str(provider).strip().lower()
+    if not api_key or not model or not prompt:
+        raise ValueError("Provider key, model and prompt are required.")
+    if provider_name == "groq":
+        from groq import Groq
+        client = Groq(api_key=api_key, timeout=timeout)
+        response = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": "You are a cautious equity research assistant. Use only supplied evidence and state uncertainty."},
+                {"role": "user", "content": str(prompt)},
+            ],
+            temperature=0.2,
+        )
+        return response.choices[0].message.content or ""
+    if provider_name == "gemini":
+        import requests
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        response = requests.post(
+            url,
+            params={"key": api_key},
+            json={"contents": [{"parts": [{"text": str(prompt)}]}],
+                  "generationConfig": {"temperature": 0.2}},
+            timeout=timeout,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        return payload["candidates"][0]["content"]["parts"][0]["text"]
+    raise ValueError(f"Unsupported AI provider: {provider}")

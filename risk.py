@@ -18,3 +18,9 @@ def check_portfolio_risks(summary: dict, max_weight_pct: float = 25.0):
                 f"{row['symbol']} is down {abs(upl / cost) * 100:.1f}% — stop-loss review."
             )
     return alerts
+
+
+def check_risk_rules(summary: dict, max_weight_pct: float = 25.0):
+    """Compatibility adapter for the Portfolio page's structured warning UI."""
+    return [{"level": "warning", "message": message}
+            for message in check_portfolio_risks(summary, max_weight_pct=max_weight_pct)]
