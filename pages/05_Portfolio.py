@@ -10,6 +10,9 @@ from bdshare import get_current_trade_data, get_last_trade_price_data
 db.init_db()
 
 st.set_page_config(page_title="Portfolio", layout="wide")
+
+from ui_theme import render_shell
+render_shell("Portfolio Manager")
 st.title("💼 Portfolio")
 
 if db.IS_POSTGRES:
