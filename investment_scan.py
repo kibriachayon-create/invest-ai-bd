@@ -1,13 +1,11 @@
-"""Sequential, checkpoint-friendly DSE scan orchestration."""
+"""Sequential, resumable DSE scan orchestration."""
 from __future__ import annotations
-import json
-import os
-import time
+import uuid
 import pandas as pd
-import streamlit as st
 from common import bd_functions, get_market_snapshot, get_history
 from combined_scoring import extract_fundamentals, calculate_candidate, rank_candidates
-from scan_store import save_scan
+from scan_store import (save_scan, start_scan_job, save_checkpoint,
+                        load_checkpoints, finish_scan_job)
 
 
 def _symbols(raw):
@@ -19,17 +17,20 @@ def _symbols(raw):
         return []
     df.columns=[str(c).strip().lower().replace(" ","_") for c in df.columns]
     col=next((c for c in df.columns if c in ("symbol","trading_code","code","tradingcode")),None)
-    if col is None and len(df.columns)==1:
-        df=df.reset_index(); col=next((c for c in df.columns if "index" in c or "code" in c),None)
+    if col is None:
+        df=df.reset_index()
+        col=next((c for c in df.columns if c in ("index","level_0","trading_code","code")),None)
     if col is None: return []
     return sorted({str(x).strip().upper() for x in df[col].dropna() if str(x).strip() and str(x).lower()!="nan"})
 
 
-def run_full_scan(progress=None, status=None, min_fundamental_coverage=70, min_liquidity_proxy=0):
+def run_full_scan(progress=None,status=None,min_fundamental_coverage=70,
+                  min_liquidity_proxy=0,scan_key=None):
     fns,err=bd_functions()
     if err: raise RuntimeError(err)
     prices,market_status,market_info,feed_error=get_market_snapshot()
-    if feed_error or prices is None or prices.empty: raise RuntimeError(feed_error or "Current market feed unavailable")
+    if feed_error or prices is None or prices.empty:
+        raise RuntimeError(feed_error or "Current market feed unavailable")
     prices=prices.copy()
     prices["symbol"]=prices["symbol"].astype(str).str.upper().str.strip()
     prices["ltp"]=pd.to_numeric(prices.get("ltp"),errors="coerce")
@@ -40,13 +41,30 @@ def run_full_scan(progress=None, status=None, min_fundamental_coverage=70, min_l
         discovered=_symbols(codes)
     except Exception:
         discovered=[]
-    # Union makes omissions visible; a current price alone does not prove complete listing coverage.
     universe=sorted(set(discovered)|set(live))
     if not universe: raise RuntimeError("No DSE symbols discovered from provider.")
     try: pe_data=fns["get_latest_pe"]()
     except Exception: pe_data=pd.DataFrame()
+
+    scan_key=scan_key or uuid.uuid4().hex
+    config={"min_fundamental_coverage":min_fundamental_coverage,
+            "min_liquidity_proxy":min_liquidity_proxy}
+    start_scan_job(scan_key,universe,config)
+    checkpoints=load_checkpoints(scan_key)
     rows=[]; exclusions=[]; failures=0
+
     for i,symbol in enumerate(universe):
+        checkpoint=checkpoints.get(symbol)
+        if checkpoint and checkpoint.get("status")=="done":
+            payload=checkpoint.get("payload",{})
+            if payload.get("kind")=="candidate":
+                rows.append(payload.get("data",{}))
+            elif payload.get("kind")=="exclusion":
+                exclusions.append(payload.get("data",{}))
+            if progress: progress.progress((i+1)/len(universe))
+            if status: status.write(f"Restored checkpoint for {symbol} · {i+1:,}/{len(universe):,}")
+            continue
+
         if status: status.write(f"Analysing {symbol} · {i+1:,}/{len(universe):,}")
         price_row=live.get(symbol,{})
         source=str(price_row.get("price_source","Missing / invalid"))
@@ -54,8 +72,9 @@ def run_full_scan(progress=None, status=None, min_fundamental_coverage=70, min_l
         try:
             history,herr=get_history(symbol,550)
             if history is None or history.empty:
-                exclusions.append({"symbol":symbol,"status":"excluded","reason":herr or "No historical data"})
-                failures+=1
+                record={"symbol":symbol,"status":"excluded","reason":herr or "No historical data"}
+                exclusions.append(record)
+                save_checkpoint(scan_key,symbol,"done",{"kind":"exclusion","data":record})
             else:
                 try: details=fns["get_company_details"](symbol)
                 except Exception: details=None
@@ -69,40 +88,39 @@ def run_full_scan(progress=None, status=None, min_fundamental_coverage=70, min_l
                     candidate["eligible"]=False
                     candidate["exclusion_reasons"].append("Below configured liquidity proxy threshold")
                 rows.append(candidate)
+                save_checkpoint(scan_key,symbol,"done",{"kind":"candidate","data":candidate})
         except Exception as exc:
-            exclusions.append({"symbol":symbol,"status":"provider_error","reason":f"{type(exc).__name__}: {exc}"})
+            record={"symbol":symbol,"status":"provider_error","reason":f"{type(exc).__name__}: {exc}"}
+            exclusions.append(record)
+            save_checkpoint(scan_key,symbol,"error",{"kind":"exclusion","data":record})
             failures+=1
         if progress: progress.progress((i+1)/len(universe))
-        # Deliberately sequential: do not overload BDShare or its upstream source.
+
     ranked=rank_candidates(rows)
     ranked_symbols=set(ranked["symbol"]) if not ranked.empty else set()
     for row in rows:
         if row["symbol"] not in ranked_symbols:
-            exclusions.append({"symbol":row["symbol"],"status":"excluded","reason":"; ".join(row.get("exclusion_reasons",[])) or "Not eligible"})
-    counts={"discovered":len(universe),"attempted":len(universe),"history_and_fundamental_processed":len(rows),
-            "eligible":len(ranked),"excluded":len(universe)-len(ranked),"provider_failures":failures,
-            "universe_source":"current trading-code list ∪ current price feed","market_status":str(market_status)}
-    all_rows=[]
-    if not ranked.empty:
-        all_rows=ranked.to_dict("records")
-        for rank,row in enumerate(all_rows,1):
-            by_symbol_rank=row["symbol"]
-            if by_symbol_rank in {x["symbol"] for x in rows}:
-                next(x for x in rows if x["symbol"]==by_symbol_rank)["rank"]=rank
-    # Persist every processed candidate, including excluded rows, for auditability.
+            exclusions.append({"symbol":row["symbol"],"status":"excluded",
+                               "reason":"; ".join(row.get("exclusion_reasons",[])) or "Not eligible"})
+    counts={"discovered":len(universe),"attempted":len(universe),
+            "history_and_fundamental_processed":len(rows),"eligible":len(ranked),
+            "excluded":len(universe)-len(ranked),"provider_failures":failures,
+            "universe_source":"current trading-code list ∪ current price feed",
+            "market_status":str(market_status)}
     by_symbol={r["symbol"]:r for r in rows}
-    for x in exclusions:
-        if x["symbol"] not in by_symbol:
-            by_symbol[x["symbol"]]={"symbol":x["symbol"],"eligible":False,"combined_score":None,
-                                    "exclusion_reasons":[x["reason"]],"scan_status":x["status"]}
-        else:
-            by_symbol[x["symbol"]]["scan_status"]="excluded"
-    for i,r in enumerate(all_rows,1): r["rank"]=i
-    persisted=list(by_symbol.values())
     for rank,row in enumerate(ranked.to_dict("records") if not ranked.empty else [],1):
         by_symbol[row["symbol"]]["rank"]=rank
+    for record in exclusions:
+        sym=record["symbol"]
+        if sym not in by_symbol:
+            by_symbol[sym]={"symbol":sym,"eligible":False,"combined_score":None,
+                            "exclusion_reasons":[record.get("reason","Unknown exclusion")],
+                            "scan_status":record.get("status","excluded")}
+        elif not by_symbol[sym].get("eligible"):
+            by_symbol[sym]["scan_status"]=record.get("status","excluded")
     persisted=list(by_symbol.values())
-    run_id=save_scan(persisted,counts,{"min_fundamental_coverage":min_fundamental_coverage,
-                                       "min_liquidity_proxy":min_liquidity_proxy})
-    return {"run_id":run_id,"ranked":ranked,"all_rows":pd.DataFrame(persisted),
-            "exclusions":pd.DataFrame(exclusions),"counts":counts}
+    run_id=save_scan(persisted,counts,config)
+    finish_scan_job(scan_key,"completed")
+    return {"run_id":run_id,"scan_key":scan_key,"ranked":ranked,
+            "all_rows":pd.DataFrame(persisted),"exclusions":pd.DataFrame(exclusions),
+            "counts":counts}
