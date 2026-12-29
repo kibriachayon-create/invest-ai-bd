@@ -36,6 +36,7 @@ with st.expander("Current DSE context supplied to the assistant",expanded=False)
     st.json(ctx)
 st.info("For breaking/current macroeconomic claims, supply the dated source material below. This desk does not claim a live news feed.")
 source_material=st.text_area("Optional: paste a news article, Bangladesh Bank circular, budget extract or company disclosure",height=130,placeholder="Paste source text here. Include the source name and publication date where possible.")
+source_context=source_material.strip() or "None supplied"
 if "fin_desk_messages" not in st.session_state: st.session_state.fin_desk_messages=[]
 quick=st.columns(2)
 prompts=[
