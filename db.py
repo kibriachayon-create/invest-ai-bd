@@ -203,6 +203,32 @@ def init_db():
             history_rows INTEGER,
             UNIQUE(run_date, symbol)
         )""",
+        """CREATE TABLE IF NOT EXISTS watchlist_rankings (
+            symbol TEXT PRIMARY KEY,
+            company TEXT,
+            updated_at TEXT,
+            rank INTEGER,
+            score REAL,
+            rating TEXT,
+            ltp REAL,
+            traded_value REAL,
+            volume REAL,
+            price_source TEXT,
+            rsi REAL,
+            macd REAL,
+            macd_signal REAL,
+            sma20 REAL,
+            sma50 REAL,
+            ema20 REAL,
+            ema50 REAL,
+            volume_ratio REAL,
+            return_5d REAL,
+            return_20d REAL,
+            volatility_20d REAL,
+            close REAL,
+            latest_date TEXT,
+            history_rows INTEGER
+        )""",
     ]
 
     pg_ddl = [
@@ -291,6 +317,32 @@ def init_db():
             history_rows INTEGER,
             UNIQUE(run_date, symbol)
         )""",
+        """CREATE TABLE IF NOT EXISTS watchlist_rankings (
+            symbol TEXT PRIMARY KEY,
+            company TEXT,
+            updated_at TEXT,
+            rank INTEGER,
+            score DOUBLE PRECISION,
+            rating TEXT,
+            ltp DOUBLE PRECISION,
+            traded_value DOUBLE PRECISION,
+            volume DOUBLE PRECISION,
+            price_source TEXT,
+            rsi DOUBLE PRECISION,
+            macd DOUBLE PRECISION,
+            macd_signal DOUBLE PRECISION,
+            sma20 DOUBLE PRECISION,
+            sma50 DOUBLE PRECISION,
+            ema20 DOUBLE PRECISION,
+            ema50 DOUBLE PRECISION,
+            volume_ratio DOUBLE PRECISION,
+            return_5d DOUBLE PRECISION,
+            return_20d DOUBLE PRECISION,
+            volatility_20d DOUBLE PRECISION,
+            close DOUBLE PRECISION,
+            latest_date TEXT,
+            history_rows INTEGER
+        )""",
     ]
 
     with get_conn() as conn:
@@ -350,6 +402,18 @@ def list_watch():
         return conn.execute(
             "SELECT * FROM watchlist ORDER BY added_date DESC"
         ).fetchall()
+
+
+def set_watchlist_symbols(symbols):
+    clean = sorted({str(s).strip().upper() for s in symbols if str(s).strip()})
+    with get_conn() as conn:
+        conn.execute("DELETE FROM watchlist")
+        for sym in clean:
+            conn.execute(
+                "INSERT INTO watchlist (symbol) VALUES (?) ON CONFLICT(symbol) DO NOTHING",
+                (sym,),
+            )
+    return len(clean)
 
 
 def compute_holdings():
@@ -608,9 +672,6 @@ def latest_ownership_scan_date():
         return row["scan_date"] if row else None
 
 
-# ------------------------------------------------------------
-# Saved technical ranking
-# ------------------------------------------------------------
 def save_technical_ranking(rows, run_date=None):
     if not rows:
         return 0
@@ -687,4 +748,90 @@ def latest_technical_ranking():
         return conn.execute(
             "SELECT * FROM technical_rankings WHERE run_date=? ORDER BY rank",
             (row["run_date"],),
+        ).fetchall()
+
+
+def save_watchlist_rankings(rows):
+    if not rows:
+        return 0
+    now_str = date.today().isoformat()
+    with get_conn() as conn:
+        for r in rows:
+            params = (
+                str(r.get("Symbol", "")).upper(),
+                str(r.get("Company", "") or ""),
+                now_str,
+                _safe_int(r.get("Rank"), 0),
+                _safe_float(r.get("score")),
+                str(r.get("rating", "") or ""),
+                _safe_float(r.get("LTP")),
+                _safe_float(r.get("Traded Value")),
+                _safe_float(r.get("Volume")),
+                str(r.get("Price Source", "") or ""),
+                _safe_float(r.get("rsi")),
+                _safe_float(r.get("macd")),
+                _safe_float(r.get("macd_signal")),
+                _safe_float(r.get("sma20")),
+                _safe_float(r.get("sma50")),
+                _safe_float(r.get("ema20")),
+                _safe_float(r.get("ema50")),
+                _safe_float(r.get("volume_ratio")),
+                _safe_float(r.get("return_5d")),
+                _safe_float(r.get("return_20d")),
+                _safe_float(r.get("volatility_20d")),
+                _safe_float(r.get("close")),
+                str(r.get("latest_date", "") or ""),
+                _safe_int(r.get("History Rows"), 0),
+            )
+            if IS_POSTGRES:
+                conn.execute(
+                    """INSERT INTO watchlist_rankings
+                       (symbol, company, updated_at, rank, score, rating, ltp,
+                        traded_value, volume, price_source, rsi, macd, macd_signal,
+                        sma20, sma50, ema20, ema50, volume_ratio, return_5d,
+                        return_20d, volatility_20d, close, latest_date, history_rows)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT (symbol) DO UPDATE SET
+                         company=excluded.company,
+                         updated_at=excluded.updated_at,
+                         rank=excluded.rank,
+                         score=excluded.score,
+                         rating=excluded.rating,
+                         ltp=excluded.ltp,
+                         traded_value=excluded.traded_value,
+                         volume=excluded.volume,
+                         price_source=excluded.price_source,
+                         rsi=excluded.rsi,
+                         macd=excluded.macd,
+                         macd_signal=excluded.macd_signal,
+                         sma20=excluded.sma20,
+                         sma50=excluded.sma50,
+                         ema20=excluded.ema20,
+                         ema50=excluded.ema50,
+                         volume_ratio=excluded.volume_ratio,
+                         return_5d=excluded.return_5d,
+                         return_20d=excluded.return_20d,
+                         volatility_20d=excluded.volatility_20d,
+                         close=excluded.close,
+                         latest_date=excluded.latest_date,
+                         history_rows=excluded.history_rows""",
+                    params,
+                )
+            else:
+                conn.execute(
+                    """INSERT OR REPLACE INTO watchlist_rankings
+                       (symbol, company, updated_at, rank, score, rating, ltp,
+                        traded_value, volume, price_source, rsi, macd, macd_signal,
+                        sma20, sma50, ema20, ema50, volume_ratio, return_5d,
+                        return_20d, volatility_20d, close, latest_date, history_rows)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    params,
+                )
+    return len(rows)
+
+
+def list_watchlist_rankings():
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM watchlist_rankings ORDER BY score DESC"
         ).fetchall()
