@@ -1,212 +1,244 @@
-"""INVEST-AI BD | Market Intelligence — chart-first DSE research page."""
+"""INVEST-AI BD Market Intelligence: chart studio, market breadth, comparison and screener."""
 from __future__ import annotations
-
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
+from common import add_indicators, bd_functions, get_history, get_market_snapshot
 
-from common import DHAKA, add_indicators, bd_functions, get_history, get_market_snapshot
+st.set_page_config(page_title="Market Intelligence | INVEST-AI BD",page_icon="📊",layout="wide")
+st.title("📊 Market Intelligence")
+st.caption("Chart-first DSE research workspace · market breadth · technical chart studio · multi-stock comparison · screener")
 
-st.set_page_config(page_title="Market Intelligence | INVEST-AI BD", page_icon="📊", layout="wide")
-st.title("📊 DSE Market Intelligence")
-st.caption("A unified, chart-first market workspace inspired by the strongest ideas from StockChartBD, AmarStock and StockNow.")
-
-# Data source and freshness are always visible. Feed retrieval time is not represented as exchange trade time.
-prices, market_status, market_info, feed_error = get_market_snapshot()
-if feed_error:
-    st.error(f"Market data unavailable: {feed_error}")
+prices,market_status,market_info,feed_error=get_market_snapshot()
+if feed_error: st.error(f"Market data provider: {feed_error}")
 if prices is None or prices.empty:
-    st.warning("No market price feed is currently available. Refresh after the provider recovers.")
+    st.warning("No market price feed is available. Try again when BDShare recovers.")
     st.stop()
-
-prices = prices.copy()
-prices["symbol"] = prices["symbol"].astype(str).str.upper().str.strip()
-prices["ltp"] = pd.to_numeric(prices.get("ltp"), errors="coerce")
-prices = prices[prices["symbol"].ne("")].drop_duplicates("symbol", keep="last")
-priced = prices[prices["ltp"].gt(0)].copy()
+prices=prices.copy()
+prices["symbol"]=prices["symbol"].astype(str).str.upper().str.strip()
+prices["ltp"]=pd.to_numeric(prices.get("ltp"),errors="coerce")
+prices=prices[prices["symbol"].ne("")].drop_duplicates("symbol",keep="last")
+priced=prices[prices["ltp"].gt(0)].copy()
 if priced.empty:
-    st.warning("The provider returned symbols but no valid positive prices.")
+    st.warning("The provider returned no valid positive prices.")
     st.stop()
 
-def numeric_col(frame: pd.DataFrame, name: str) -> pd.Series:
-    if name not in frame:
-        return pd.Series(np.nan, index=frame.index, dtype=float)
-    return pd.to_numeric(frame[name], errors="coerce")
+def num_col(frame,name):
+    return pd.to_numeric(frame[name],errors="coerce") if name in frame else pd.Series(np.nan,index=frame.index)
 
-def fmt_bdt(value):
-    return "—" if pd.isna(value) else f"৳{value:,.2f}"
+def fmt(value,dec=2):
+    return "—" if pd.isna(value) else f"{value:,.{dec}f}"
 
-def pct_change(row):
-    change = row.get("change")
-    if pd.notna(change):
-        return float(change)
-    ycp = row.get("ycp")
-    ltp = row.get("ltp")
-    return (ltp / ycp - 1) * 100 if pd.notna(ycp) and ycp else np.nan
-
-priced["change_pct"] = priced.apply(pct_change, axis=1)
-priced["value"] = numeric_col(priced, "value")
-priced["volume"] = numeric_col(priced, "volume")
-gainers = priced[priced["change_pct"].gt(0)].sort_values("change_pct", ascending=False)
-losers = priced[priced["change_pct"].lt(0)].sort_values("change_pct")
-turnover = priced.sort_values("value", ascending=False, na_position="last")
+# Derive percent change only from an identifiable previous close. Provider 'change'
+# is treated as an absolute amount, never assumed to be a percentage.
+priced["ycp"]=num_col(priced,"ycp")
+priced["change_pct"]=np.where(priced["ycp"].gt(0),(priced["ltp"]/priced["ycp"]-1)*100,np.nan)
+priced["volume"]=num_col(priced,"volume")
+priced["value_provider_unit"]=num_col(priced,"value")
+symbols=sorted(priced["symbol"].unique().tolist())
+fns,fn_error=bd_functions()
+universe=symbols
+universe_source="Current trade feed"
+if not fn_error and fns.get("get_current_trading_code"):
+    try:
+        raw=fns["get_current_trading_code"]()
+        code_df=raw.copy() if isinstance(raw,pd.DataFrame) else pd.DataFrame(raw)
+        code_df.columns=[str(c).strip().lower().replace(" ","_") for c in code_df.columns]
+        sc=next((c for c in code_df.columns if c in ("symbol","trading_code","code","tradingcode")),None)
+        if sc:
+            codes=sorted({str(x).strip().upper() for x in code_df[sc].dropna() if str(x).strip() and str(x).lower()!="nan"})
+            if codes:
+                universe=codes
+                universe_source="BDShare trading-code list (not independently classified)"
+    except Exception:
+        pass
 
 with st.sidebar:
     st.subheader("Market workspace")
     st.caption(f"Provider status: {market_status}")
-    st.caption(f"Symbols returned: {len(prices):,} · Valid prices: {len(priced):,}")
-    if st.button("↻ Refresh market data", use_container_width=True):
-        st.cache_data.clear()
-        st.rerun()
+    st.caption(f"Current priced symbols: {len(priced):,}")
+    st.caption(f"Screening universe: {len(universe):,} · {universe_source}")
+    if st.button("↻ Refresh provider data",use_container_width=True):
+        st.cache_data.clear(); st.rerun()
     st.divider()
-    symbols = sorted(priced["symbol"].unique().tolist())
-    selected_symbol = st.selectbox("Select a DSE instrument", symbols, index=0)
-    history_days = st.selectbox("Chart history", [90, 180, 365, 550, 1000], index=3, format_func=lambda x: f"{x} calendar days")
-    show_sma = st.checkbox("Show SMA 20 / 50", value=True)
-    show_ema = st.checkbox("Show EMA 20", value=False)
-    show_bollinger = st.checkbox("Show Bollinger bands", value=False)
+    selected=st.selectbox("Primary symbol",symbols,index=0)
+    days=st.select_slider("Chart history (calendar days)",options=[90,180,365,550,730,1100],value=550)
+    chart_type=st.radio("Chart style",["Candlestick","Close line"],horizontal=True)
+    show_sma=st.checkbox("SMA 20 / 50",True)
+    show_ema=st.checkbox("EMA 20 / 50",False)
+    show_bollinger=st.checkbox("Bollinger Bands",False)
+    show_volume=st.checkbox("Volume",True)
+    show_rsi=st.checkbox("RSI panel",True)
+    show_macd=st.checkbox("MACD panel",True)
+    show_stoch=st.checkbox("Stochastic panel",False)
 
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Instruments with prices", f"{len(priced):,}")
-m2.metric("Advancers", f"{len(gainers):,}")
-m3.metric("Decliners", f"{len(losers):,}")
-total_value = priced["value"].sum(min_count=1)
-m4.metric("Reported traded value", "—" if pd.isna(total_value) else f"{total_value:,.2f}", help="Displayed in the provider's native unit; not converted until verified.")
+adv=priced[priced["change_pct"].gt(0)].sort_values("change_pct",ascending=False)
+dec=priced[priced["change_pct"].lt(0)].sort_values("change_pct")
+unch=priced[priced["change_pct"].eq(0)]
+total_value=priced["value_provider_unit"].sum(min_count=1)
+k=st.columns(5)
+k[0].metric("Priced instruments",f"{len(priced):,}")
+k[1].metric("Advancers",f"{len(adv):,}")
+k[2].metric("Decliners",f"{len(dec):,}")
+k[3].metric("Unchanged",f"{len(unch):,}")
+k[4].metric("Reported value",fmt(total_value,0),help="Provider-native unit. Not converted to BDT until the feed unit is verified.")
 
-tab_market, tab_chart, tab_scan, tab_data = st.tabs(["🌐 Market overview", "📈 Stock chart & analysis", "🔎 Market screener", "📋 Full market table"])
+tab_overview,tab_chart,tab_compare,tab_screen,tab_market=st.tabs(["🌐 Market overview","📈 Chart studio","⚖️ Compare stocks","🔎 Screener","📋 Market data"])
 
-with tab_market:
+with tab_overview:
     st.subheader("Market breadth")
-    left, right = st.columns(2)
-    with left:
-        st.markdown("**Top gainers**")
-        cols = [c for c in ["symbol", "ltp", "change_pct", "volume"] if c in gainers]
-        st.dataframe(gainers[cols].head(10).rename(columns={"symbol":"Symbol","ltp":"LTP (৳)","change_pct":"Change %","volume":"Volume"}), use_container_width=True, hide_index=True)
-    with right:
-        st.markdown("**Top decliners**")
-        cols = [c for c in ["symbol", "ltp", "change_pct", "volume"] if c in losers]
-        st.dataframe(losers[cols].head(10).rename(columns={"symbol":"Symbol","ltp":"LTP (৳)","change_pct":"Change %","volume":"Volume"}), use_container_width=True, hide_index=True)
-    st.markdown("**Most active by reported traded value**")
-    cols = [c for c in ["symbol", "ltp", "change_pct", "volume", "value", "trade"] if c in turnover]
-    st.dataframe(turnover[cols].head(15).rename(columns={"symbol":"Symbol","ltp":"LTP (৳)","change_pct":"Change %","volume":"Volume","value":"Value (provider unit)","trade":"Trades"}), use_container_width=True, hide_index=True)
-    st.caption("Market status and provider retrieval are shown for context. The feed retrieval time is not proof of the exchange's last trade timestamp.")
+    if len(adv)+len(dec)+len(unch):
+        breadth=go.Figure(go.Pie(labels=["Advancers","Decliners","Unchanged"],values=[len(adv),len(dec),len(unch)],hole=.62))
+        breadth.update_layout(height=280,template="plotly_dark",margin=dict(l=5,r=5,t=15,b=5),showlegend=True)
+        st.plotly_chart(breadth,use_container_width=True)
+    a,b=st.columns(2)
+    with a:
+        st.markdown("**Top gainers (verified YCP required)**")
+        st.dataframe(adv[[c for c in ["symbol","ltp","change_pct","volume"] if c in adv]].head(15).rename(columns={"symbol":"Symbol","ltp":"LTP ৳","change_pct":"Change %","volume":"Volume"}),use_container_width=True,hide_index=True)
+    with b:
+        st.markdown("**Top decliners (verified YCP required)**")
+        st.dataframe(dec[[c for c in ["symbol","ltp","change_pct","volume"] if c in dec]].head(15).rename(columns={"symbol":"Symbol","ltp":"LTP ৳","change_pct":"Change %","volume":"Volume"}),use_container_width=True,hide_index=True)
+    st.markdown("**Most active by provider-reported traded value**")
+    active=priced.sort_values("value_provider_unit",ascending=False,na_position="last")
+    st.dataframe(active[[c for c in ["symbol","ltp","change_pct","volume","value_provider_unit","trade"] if c in active]].head(20).rename(columns={"symbol":"Symbol","ltp":"LTP ৳","change_pct":"Change %","volume":"Volume","value_provider_unit":"Value (provider unit)","trade":"Trades"}),use_container_width=True,hide_index=True)
+    st.caption("No percent change is inferred from an ambiguous provider field. Feed retrieval time is not the exchange's last-trade timestamp.")
+
+@st.cache_data(ttl=600,show_spinner=False)
+def load_chart_history(symbol,period):
+    return get_history(symbol,int(period))
+
+def history_with_indicators(symbol,period):
+    h,err=load_chart_history(symbol,period)
+    return (add_indicators(h) if h is not None and not h.empty else pd.DataFrame()),err
 
 with tab_chart:
-    st.subheader(f"{selected_symbol} — price and technical dashboard")
-    selected_row = priced[priced["symbol"].eq(selected_symbol)].iloc[-1]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Last available price", fmt_bdt(selected_row.get("ltp")))
-    c2.metric("Daily change", "—" if pd.isna(selected_row.get("change_pct")) else f"{selected_row.get('change_pct'):+.2f}%")
-    c3.metric("Volume", "—" if pd.isna(selected_row.get("volume")) else f"{selected_row.get('volume'):,.0f}")
-    c4.metric("Price source", str(selected_row.get("price_source", "Provider feed")))
-
-    with st.spinner(f"Loading {selected_symbol} historical prices…"):
-        history, history_error = get_history(selected_symbol, int(history_days))
-    if history_error:
-        st.warning(f"Historical data issue: {history_error}")
-    if history is None or history.empty:
-        st.info("No historical price series is available for this instrument.")
+    st.subheader(f"{selected} · Interactive technical chart")
+    with st.spinner("Loading daily price history…"):
+        hist,herr=history_with_indicators(selected,days)
+    if herr: st.warning(herr)
+    if hist.empty:
+        st.info("No historical data is available for this instrument.")
     else:
-        hist = add_indicators(history.copy())
-        if "date" not in hist:
-            hist = hist.reset_index()
-        hist["date"] = pd.to_datetime(hist["date"], errors="coerce")
-        hist = hist.dropna(subset=["date", "close"]).sort_values("date")
-        fig = go.Figure()
-        if all(c in hist for c in ["open", "high", "low", "close"]):
-            fig.add_trace(go.Candlestick(x=hist["date"], open=hist["open"], high=hist["high"], low=hist["low"], close=hist["close"], name="Price"))
+        last=hist.iloc[-1]
+        m=st.columns(5)
+        m[0].metric("Latest close",f"৳{fmt(last.get('close'))}")
+        m[1].metric("RSI 14",fmt(last.get("rsi")))
+        m[2].metric("MACD histogram",fmt(last.get("macd_hist")))
+        m[3].metric("Volume ratio",fmt(last.get("volume_ratio"),2)+"x" if pd.notna(last.get("volume_ratio")) else "—")
+        m[4].metric("20-session return",f"{last.get('return_20'):+.2f}%" if pd.notna(last.get("return_20")) else "—")
+        rows=1+int(show_volume)+int(show_rsi)+int(show_macd)+int(show_stoch)
+        heights=[0.52]+([0.14] if show_volume else [])+([0.14] if show_rsi else [])+([0.14] if show_macd else [])+([0.14] if show_stoch else [])
+        fig=make_subplots(rows=rows,cols=1,shared_xaxes=True,vertical_spacing=.025,row_heights=heights)
+        if chart_type=="Candlestick" and {"open","high","low","close"}.issubset(hist.columns):
+            fig.add_trace(go.Candlestick(x=hist.date,open=hist.open,high=hist.high,low=hist.low,close=hist.close,name="OHLC"),row=1,col=1)
         else:
-            fig.add_trace(go.Scatter(x=hist["date"], y=hist["close"], mode="lines", name="Close"))
+            fig.add_trace(go.Scatter(x=hist.date,y=hist.close,name="Close",mode="lines"),row=1,col=1)
         if show_sma:
-            for col, label in [("sma_20","SMA 20"),("sma_50","SMA 50")]:
-                if col in hist:
-                    fig.add_trace(go.Scatter(x=hist["date"], y=hist[col], mode="lines", name=label))
-        if show_ema and "ema_20" in hist:
-            fig.add_trace(go.Scatter(x=hist["date"], y=hist["ema_20"], mode="lines", name="EMA 20"))
+            for col,label in [("sma_20","SMA 20"),("sma_50","SMA 50")]:
+                fig.add_trace(go.Scatter(x=hist.date,y=hist[col],name=label,mode="lines"),row=1,col=1)
+        if show_ema:
+            for col,label in [("ema_20","EMA 20"),("ema_50","EMA 50")]:
+                fig.add_trace(go.Scatter(x=hist.date,y=hist[col],name=label,mode="lines"),row=1,col=1)
         if show_bollinger:
-            close = pd.to_numeric(hist["close"], errors="coerce")
-            mid = close.rolling(20).mean()
-            sd = close.rolling(20).std()
-            fig.add_trace(go.Scatter(x=hist["date"], y=mid + 2*sd, name="BB upper", line=dict(dash="dot")))
-            fig.add_trace(go.Scatter(x=hist["date"], y=mid - 2*sd, name="BB lower", line=dict(dash="dot")))
-        fig.update_layout(height=520, template="plotly_dark", xaxis_rangeslider_visible=False, margin=dict(l=10,r=10,t=30,b=10), legend=dict(orientation="h"))
-        st.plotly_chart(fig, use_container_width=True)
-        if "volume" in hist:
-            vol_fig = go.Figure(go.Bar(x=hist["date"], y=hist["volume"], name="Volume"))
-            vol_fig.update_layout(height=180, template="plotly_dark", margin=dict(l=10,r=10,t=20,b=10), showlegend=False)
-            st.plotly_chart(vol_fig, use_container_width=True)
-        latest = hist.iloc[-1]
-        technical_cols = [("RSI 14", "rsi"), ("MACD", "macd"), ("MACD signal", "macd_signal"), ("SMA 20", "sma_20"), ("SMA 50", "sma_50"), ("EMA 20", "ema_20")]
-        metric_cols = st.columns(3)
-        for i, (label, col) in enumerate(technical_cols):
-            val = latest.get(col, np.nan)
-            metric_cols[i % 3].metric(label, "—" if pd.isna(val) else f"{val:.2f}")
-        st.caption(f"Historical observations: {len(hist):,} · Latest history date: {hist['date'].iloc[-1].date()} · Indicators are calculated from available closing prices.")
-        with st.expander("View historical data"):
-            st.dataframe(hist.tail(100).sort_values("date", ascending=False), use_container_width=True, hide_index=True)
+            fig.add_trace(go.Scatter(x=hist.date,y=hist.bb_upper,name="BB upper",line=dict(dash="dot")),row=1,col=1)
+            fig.add_trace(go.Scatter(x=hist.date,y=hist.bb_lower,name="BB lower",line=dict(dash="dot")),row=1,col=1)
+        r=2
+        if show_volume and "volume" in hist:
+            fig.add_trace(go.Bar(x=hist.date,y=hist.volume,name="Volume"),row=r,col=1); r+=1
+        if show_rsi:
+            fig.add_trace(go.Scatter(x=hist.date,y=hist.rsi,name="RSI 14"),row=r,col=1)
+            fig.add_hline(y=70,line_dash="dot",row=r,col=1); fig.add_hline(y=30,line_dash="dot",row=r,col=1); r+=1
+        if show_macd:
+            fig.add_trace(go.Scatter(x=hist.date,y=hist.macd,name="MACD"),row=r,col=1)
+            fig.add_trace(go.Scatter(x=hist.date,y=hist.macd_signal,name="Signal"),row=r,col=1)
+            fig.add_trace(go.Bar(x=hist.date,y=hist.macd_hist,name="Histogram"),row=r,col=1); r+=1
+        if show_stoch:
+            fig.add_trace(go.Scatter(x=hist.date,y=hist.stoch_k,name="%K"),row=r,col=1)
+            fig.add_trace(go.Scatter(x=hist.date,y=hist.stoch_d,name="%D"),row=r,col=1)
+            fig.add_hline(y=80,line_dash="dot",row=r,col=1); fig.add_hline(y=20,line_dash="dot",row=r,col=1)
+        fig.update_layout(height=max(560,260+150*(rows-1)),template="plotly_dark",xaxis_rangeslider_visible=False,
+                          margin=dict(l=8,r=8,t=25,b=8),legend=dict(orientation="h",y=1.02),
+                          hovermode="x unified",dragmode="pan")
+        config={"displaylogo":False,"scrollZoom":True,"modeBarButtonsToAdd":["drawline","drawopenpath","drawrect","eraseshape"]}
+        st.plotly_chart(fig,use_container_width=True,config=config)
+        st.caption(f"{len(hist):,} daily observations · latest history date {pd.to_datetime(hist.date.iloc[-1]).date()} · drawing tools are chart annotations, not exchange order tools.")
+        detail_cols=["date","open","high","low","close","volume","rsi","macd","macd_signal","sma_20","sma_50","atr_14","stoch_k"]
+        with st.expander("Historical data and indicator values"):
+            st.dataframe(hist[[x for x in detail_cols if x in hist]].tail(150).sort_values("date",ascending=False),use_container_width=True,hide_index=True)
+            st.download_button("Download chart history CSV",hist.to_csv(index=False).encode("utf-8-sig"),f"{selected}_history.csv","text/csv")
 
-with tab_scan:
-    st.subheader("Quick technical screener")
-    st.caption("A transparent first-pass screen using available historical closes. It is not a validated buy signal.")
-    min_history = st.slider("Minimum historical observations", 20, 100, 55, 5)
-    signal_filter = st.selectbox("Signal filter", ["All", "Above SMA 20", "Above SMA 20 and SMA 50", "RSI below 35", "RSI 45–65", "MACD above signal"])
-    scan_limit = st.selectbox("Universe", [25, 50, 100, 200, "All priced instruments"], index=2)
-    scan_symbols = symbols if scan_limit == "All priced instruments" else symbols[:int(scan_limit)]
-    if st.button("Run technical screen", type="primary", use_container_width=True):
-        rows, failures = [], []
-        progress = st.progress(0)
-        status = st.empty()
-        for i, sym in enumerate(scan_symbols):
-            h, err = get_history(sym, 550)
+with tab_compare:
+    st.subheader("Compare up to five DSE stocks")
+    selected_compare=st.multiselect("Symbols",symbols,default=[selected],max_selections=5)
+    compare_period=st.selectbox("Comparison period (calendar days)",[90,180,365,550,730],index=3)
+    if st.button("Build comparison chart",type="primary") and selected_compare:
+        fig=go.Figure(); summary=[]
+        for sym in selected_compare:
+            h,e=load_chart_history(sym,compare_period)
             if h is None or h.empty:
-                failures.append({"Symbol": sym, "Reason": err or "No history"})
+                summary.append({"Symbol":sym,"Status":e or "No history"}); continue
+            h=h.sort_values("date").copy()
+            h["normalized"]=pd.to_numeric(h.close,errors="coerce")/pd.to_numeric(h.close,errors="coerce").dropna().iloc[0]*100
+            fig.add_trace(go.Scatter(x=h.date,y=h.normalized,name=sym,mode="lines"))
+            summary.append({"Symbol":sym,"Status":"OK","Latest close":h.close.iloc[-1],"Period return %":(h.close.iloc[-1]/h.close.iloc[0]-1)*100,"Observations":len(h)})
+        fig.update_layout(height=460,template="plotly_dark",yaxis_title="Indexed price (first close = 100)",hovermode="x unified")
+        st.plotly_chart(fig,use_container_width=True)
+        st.dataframe(pd.DataFrame(summary),use_container_width=True,hide_index=True)
+
+with tab_screen:
+    st.subheader("Technical stock screener")
+    st.caption("This scans the discovered provider trading-code universe where available. It records failed and insufficient-history symbols rather than silently dropping them.")
+    c1,c2,c3=st.columns(3)
+    min_rows=c1.slider("Minimum observations",20,150,55,5)
+    filter_name=c2.selectbox("Signal",["All","Above SMA 20","Above SMA 20 and 50","MACD bullish","RSI below 35","RSI 45–65","Volume surge ≥1.5x"])
+    max_symbols=c3.selectbox("Scan size",[25,50,100,200,"All discovered"],index=2)
+    if st.button("Run technical screener",type="primary",use_container_width=True):
+        scan_symbols=universe if max_symbols=="All discovered" else universe[:int(max_symbols)]
+        rows=[]; failed=[]; prog=st.progress(0); status=st.empty()
+        for i,sym in enumerate(scan_symbols):
+            status.write(f"Scanning {sym} · {i+1:,}/{len(scan_symbols):,}")
+            h,e=get_history(sym,550)
+            if h is None or h.empty:
+                failed.append({"Symbol":sym,"Reason":e or "No history"})
             else:
-                x = add_indicators(h)
-                last = x.iloc[-1]
-                row = {"Symbol":sym,"Price":last.get("close"),"History rows":len(x),"RSI":last.get("rsi"),"MACD":last.get("macd"),"MACD signal":last.get("macd_signal"),"SMA 20":last.get("sma_20"),"SMA 50":last.get("sma_50"),"Volume":last.get("volume"),"History date":last.get("date")}
-                if len(x) < min_history:
-                    failures.append({"Symbol":sym,"Reason":f"Only {len(x)} history rows"})
+                x=add_indicators(h); z=x.iloc[-1]
+                if len(x)<min_rows:
+                    failed.append({"Symbol":sym,"Reason":f"Only {len(x)} observations"})
                 else:
-                    rows.append(row)
-            progress.progress((i+1)/max(len(scan_symbols),1))
-            status.write(f"Checked {i+1:,} / {len(scan_symbols):,}: {sym}")
-        progress.empty(); status.empty()
-        out = pd.DataFrame(rows)
+                    rows.append({"Symbol":sym,"Close":z.get("close"),"RSI":z.get("rsi"),"MACD":z.get("macd"),"MACD signal":z.get("macd_signal"),
+                                 "SMA 20":z.get("sma_20"),"SMA 50":z.get("sma_50"),"Volume ratio":z.get("volume_ratio"),
+                                 "Return 5d %":z.get("return_5"),"Return 20d %":z.get("return_20"),"History date":z.get("date")})
+            prog.progress((i+1)/max(len(scan_symbols),1))
+        prog.empty(); status.empty()
+        out=pd.DataFrame(rows)
         if not out.empty:
-            if signal_filter == "Above SMA 20":
-                out = out[out["Price"] > out["SMA 20"]]
-            elif signal_filter == "Above SMA 20 and SMA 50":
-                out = out[(out["Price"] > out["SMA 20"]) & (out["Price"] > out["SMA 50"])]
-            elif signal_filter == "RSI below 35":
-                out = out[out["RSI"] < 35]
-            elif signal_filter == "RSI 45–65":
-                out = out[out["RSI"].between(45,65)]
-            elif signal_filter == "MACD above signal":
-                out = out[out["MACD"] > out["MACD signal"]]
-            out = out.sort_values(["RSI","Symbol"], ascending=[False,True], na_position="last")
-        st.session_state["mi_screen_results"] = out
-        st.session_state["mi_screen_failures"] = pd.DataFrame(failures)
-    result = st.session_state.get("mi_screen_results", pd.DataFrame())
-    if not result.empty:
-        st.dataframe(result, use_container_width=True, hide_index=True)
-        st.download_button("Download screen CSV", result.to_csv(index=False).encode("utf-8-sig"), "invest_ai_market_screen.csv", "text/csv")
-    elif "mi_screen_results" in st.session_state:
-        st.info("No instruments matched this screen.")
-    failures = st.session_state.get("mi_screen_failures", pd.DataFrame())
-    if not failures.empty:
-        with st.expander(f"Data gaps / exclusions ({len(failures)})"):
-            st.dataframe(failures, use_container_width=True, hide_index=True)
+            if filter_name=="Above SMA 20": out=out[out.Close>out["SMA 20"]]
+            elif filter_name=="Above SMA 20 and 50": out=out[(out.Close>out["SMA 20"])&(out.Close>out["SMA 50"])]
+            elif filter_name=="MACD bullish": out=out[out.MACD>out["MACD signal"]]
+            elif filter_name=="RSI below 35": out=out[out.RSI<35]
+            elif filter_name=="RSI 45–65": out=out[out.RSI.between(45,65)]
+            elif filter_name=="Volume surge ≥1.5x": out=out[out["Volume ratio"]>=1.5]
+            out=out.sort_values(["Return 20d %","Volume ratio"],ascending=[False,False],na_position="last")
+        st.session_state["mi_technical_results"]=out
+        st.session_state["mi_technical_failures"]=pd.DataFrame(failed)
+    out=st.session_state.get("mi_technical_results",pd.DataFrame())
+    if not out.empty:
+        st.dataframe(out,use_container_width=True,hide_index=True)
+        st.download_button("Download screener CSV",out.to_csv(index=False).encode("utf-8-sig"),"invest_ai_technical_screener.csv","text/csv")
+    elif "mi_technical_results" in st.session_state: st.info("No stocks matched the selected filter.")
+    failed=st.session_state.get("mi_technical_failures",pd.DataFrame())
+    if not failed.empty:
+        with st.expander(f"Failed / excluded symbols ({len(failed)})"): st.dataframe(failed,use_container_width=True,hide_index=True)
 
-with tab_data:
-    st.subheader("Full available market table")
-    query = st.text_input("Find by trading code", placeholder="e.g. GP, SQURPHARMA, BATBC")
-    view = priced.copy()
-    if query.strip():
-        view = view[view["symbol"].str.contains(query.strip().upper(), regex=False)]
-    preferred = [c for c in ["symbol","ltp","change_pct","ycp","high","low","volume","value","trade","price_source"] if c in view]
-    st.dataframe(view[preferred].sort_values("symbol").rename(columns={"symbol":"Symbol","ltp":"LTP (৳)","change_pct":"Change %","ycp":"Yesterday close","high":"High","low":"Low","volume":"Volume","value":"Value (provider unit)","trade":"Trades","price_source":"Price source"}), use_container_width=True, hide_index=True, height=650)
-    st.download_button("Download market table CSV", view.to_csv(index=False).encode("utf-8-sig"), "invest_ai_market_snapshot.csv", "text/csv")
-
+with tab_market:
+    st.subheader("Available current-market data")
+    search=st.text_input("Search trading code",placeholder="GP, BATBC, SQURPHARMA…")
+    view=priced.copy()
+    if search.strip(): view=view[view.symbol.str.contains(search.strip().upper(),regex=False)]
+    cols=[c for c in ["symbol","ltp","ycp","change_pct","high","low","volume","value_provider_unit","trade","price_source"] if c in view]
+    st.dataframe(view[cols].sort_values("symbol").rename(columns={"symbol":"Symbol","ltp":"LTP ৳","ycp":"Yesterday close","change_pct":"Change %","high":"High","low":"Low","volume":"Volume","value_provider_unit":"Value (provider unit)","trade":"Trades","price_source":"Price source"}),use_container_width=True,hide_index=True,height=650)
+    st.download_button("Download current market CSV",view.to_csv(index=False).encode("utf-8-sig"),"invest_ai_market_snapshot.csv","text/csv")
 st.divider()
-st.caption("INVEST-AI BD · Market Intelligence · Research only, not a buy/sell instruction. Verify provider data, instrument eligibility, liquidity and company disclosures before acting.")
+st.caption("INVEST-AI BD · Research and decision support only. Price history is daily, not tick-by-tick. Verify disclosures, instrument eligibility, liquidity units and market status independently.")
