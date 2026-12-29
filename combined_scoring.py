@@ -218,8 +218,8 @@ def calculate_candidate(symbol: str, company: str, history: pd.DataFrame,
     if not price_ok: reasons.append("No verified current-feed price")
     return {
         "symbol":symbol,"company":company or symbol,"price":_number(current_price),
-        "price_source":price_source,"fundamental_score":f["score"],"fundamental_coverage":f["coverage"],
-        "technical_score":t.get("score"),"technical_coverage":t.get("coverage"),
+        "price_source":price_source,"fundamental_score":f["score"],"fundamental_coverage":f["coverage"],"fundamental_eligible":f["eligible_coverage"],
+        "technical_score":t.get("score"),"technical_coverage":t.get("coverage"),"technical_eligible":t.get("eligible",False),
         "liquidity_score":l.get("score"),"median_value_bdt_proxy":l.get("median_value_bdt_proxy"),
         "combined_score":combined,"eligible":eligible,"exclusion_reasons":reasons,
         "missing_fundamentals":f["missing"],"technical":t,"fundamentals":fundamentals,
