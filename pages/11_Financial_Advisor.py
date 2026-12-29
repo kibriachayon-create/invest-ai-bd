@@ -167,7 +167,7 @@ with tab_long:
         for i, sym in enumerate(scan_symbols):
             status.write(f"Reviewing fundamentals for {sym} · {i + 1}/{len(scan_symbols)}")
             details, err = load_advisor_details(sym)
-            metrics = extract_fundamentals(details, pe_data)
+            metrics = extract_fundamentals(details, pe_data, sym)
             scored = score_long_term(metrics)
             if scored.get("score") is None:
                 gaps.append({"Symbol":sym,"Issue":err or "No identifiable fundamental data"})
