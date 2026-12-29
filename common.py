@@ -150,7 +150,7 @@ def get_market_snapshot():
     return prices, str(status) if status is not None else "Unavailable", info, None
 
 
-@st.cache_data(ttl=21600, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
 def get_history(symbol, days=550):
     fns, err = bd_functions()
     if err:
