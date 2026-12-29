@@ -1,10 +1,11 @@
 """Top 10 DSE investment research shortlist."""
 from __future__ import annotations
 import json
+import uuid
 import pandas as pd
 import streamlit as st
 from investment_scan import run_full_scan
-from scan_store import latest_scan, scan_history, save_explanations
+from scan_store import latest_scan, scan_history, save_explanations, latest_incomplete_scan_job
 from ai_explanations import explain_candidates
 
 st.set_page_config(page_title="Top 10 Investment Picks | INVEST-AI BD",page_icon="🏆",layout="wide")
@@ -18,18 +19,28 @@ with st.sidebar:
         help="Median daily close × volume proxy. This is not provider-reported exchange turnover.")
     st.caption("Sequential provider requests reduce upstream load. Full scan time depends on DSE universe size and BDShare response time.")
 
-if st.button("▶ Run full DSE scan",type="primary",use_container_width=True):
+def execute_scan(scan_key=None):
     progress=st.progress(0.0); status=st.empty()
     try:
         with st.spinner("Scanning the discovered trading-code/current-feed universe…"):
-            scan=run_full_scan(progress=progress,status=status,min_fundamental_coverage=coverage,min_liquidity_proxy=min_liquidity)
+            scan=run_full_scan(progress=progress,status=status,min_fundamental_coverage=coverage,
+                               min_liquidity_proxy=min_liquidity,scan_key=scan_key)
         st.session_state["investment_scan_result"]=scan
         st.session_state.pop("investment_ai_explanations",None)
         st.success(f"Scan saved · {scan['counts']['eligible']} combined-eligible companies · Run {scan['run_id'][:10]}")
     except Exception as exc:
-        st.error(f"Scan failed: {type(exc).__name__}: {exc}")
+        st.error(f"Scan stopped: {type(exc).__name__}: {exc}. You can resume the saved checkpoint below.")
     finally:
         progress.empty(); status.empty()
+
+pending_job=latest_incomplete_scan_job()
+if pending_job:
+    st.warning(f"An interrupted scan is available to resume. Started: {pending_job.get('created_at')} · checkpoint key {pending_job.get('scan_key','')[:10]}")
+    if st.button("↻ Resume interrupted scan",use_container_width=True):
+        execute_scan(pending_job["scan_key"])
+
+if st.button("▶ Run a new full DSE scan",type="primary",use_container_width=True):
+    execute_scan(uuid.uuid4().hex)
 
 scan=st.session_state.get("investment_scan_result")
 if scan is None:
