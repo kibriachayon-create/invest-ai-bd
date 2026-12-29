@@ -11,7 +11,7 @@ class CombinedScoringTests(unittest.TestCase):
             {"trading_code": "AAA", "P/E": 8.5},
             {"trading_code": "BBB", "P/E": 19.0},
         ])
-        self.assertEqual(match_pe_row(data, "BBB")["P/E"], 19.0)
+        self.assertEqual(match_pe_row(data, "BBB")["p/e"], 19.0)
         self.assertEqual(match_pe_row(data, "CCC"), {})
 
     def test_pe_table_without_symbol_is_not_assigned(self):
