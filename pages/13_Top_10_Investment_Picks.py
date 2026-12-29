@@ -62,7 +62,7 @@ else:
     st.subheader("Top qualifying candidates")
     st.dataframe(top[show].rename(columns={"rank":"Rank","symbol":"Symbol","price":"Latest price (৳)","combined_score":"Combined","fundamental_score":"Fundamental","fundamental_coverage":"Fundamental coverage %","technical_score":"Technical","liquidity_score":"Liquidity","median_value_bdt_proxy":"Median value proxy (৳)","data_confidence":"Data confidence"}),
                  use_container_width=True,hide_index=True)
-    st.caption("Combined score = Fundamental 55% + Technical 30% + Liquidity 15%. Ownership is shown as supporting evidence only when validated; it is not scored in this release.")
+    st.caption("Combined score = Fundamental 55% + Technical 30% + Liquidity 15%. Ownership extraction is not integrated in this release and is not scored.")
     st.download_button("Download Top 10 CSV",top.to_csv(index=False).encode("utf-8-sig"),"invest_ai_bd_top10.csv","text/csv")
 
     st.subheader("Candidate research cards")
