@@ -83,7 +83,12 @@ def run_full_scan(progress=None, status=None, min_fundamental_coverage=70, min_l
             "eligible":len(ranked),"excluded":len(universe)-len(ranked),"provider_failures":failures,
             "universe_source":"current trading-code list ∪ current price feed","market_status":str(market_status)}
     all_rows=[]
-    if not ranked.empty: all_rows=ranked.to_dict("records")
+    if not ranked.empty:
+        all_rows=ranked.to_dict("records")
+        for rank,row in enumerate(all_rows,1):
+            by_symbol_rank=row["symbol"]
+            if by_symbol_rank in {x["symbol"] for x in rows}:
+                next(x for x in rows if x["symbol"]==by_symbol_rank)["rank"]=rank
     # Persist every processed candidate, including excluded rows, for auditability.
     by_symbol={r["symbol"]:r for r in rows}
     for x in exclusions:
@@ -93,6 +98,9 @@ def run_full_scan(progress=None, status=None, min_fundamental_coverage=70, min_l
         else:
             by_symbol[x["symbol"]]["scan_status"]="excluded"
     for i,r in enumerate(all_rows,1): r["rank"]=i
+    persisted=list(by_symbol.values())
+    for rank,row in enumerate(ranked.to_dict("records") if not ranked.empty else [],1):
+        by_symbol[row["symbol"]]["rank"]=rank
     persisted=list(by_symbol.values())
     run_id=save_scan(persisted,counts,{"min_fundamental_coverage":min_fundamental_coverage,
                                        "min_liquidity_proxy":min_liquidity_proxy})
