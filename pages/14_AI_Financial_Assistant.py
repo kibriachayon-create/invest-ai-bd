@@ -28,7 +28,7 @@ def market_context():
         raw=fns["get_current_trade_data"]()
         df=norm_prices(raw)
         if df.empty: return {"status":"unavailable","error":"No current DSE feed"}
-        df["change"]=pd.to_numeric(df.get("change"),errors="coerce")
+        df["change"]=pd.to_numeric(df.get("change",pd.Series(index=df.index,dtype=float)),errors="coerce")
         return {"status":"available","symbols":len(df),"advancers":int((df.change>0).sum()),"decliners":int((df.change<0).sum()),"unchanged":int((df.change==0).sum()),"retrieved_at":datetime.now(ZoneInfo("Asia/Dhaka")).isoformat(),"sample":df[["symbol","ltp","change"]].head(20).to_dict("records")}
     except Exception as e: return {"status":"unavailable","error":str(e)}
 ctx=market_context()
