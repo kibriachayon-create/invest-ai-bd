@@ -199,24 +199,59 @@ def get_history(symbol, days=550):
 
 
 def add_indicators(df):
+    """Single shared daily technical-indicator implementation used across pages."""
     x = df.copy()
     if x.empty or "close" not in x:
         return x
+    close = pd.to_numeric(x["close"], errors="coerce")
+    x["close"] = close
+    x["sma_20"] = close.rolling(20, min_periods=20).mean()
+    x["sma_50"] = close.rolling(50, min_periods=50).mean()
+    x["ema_20"] = close.ewm(span=20, adjust=False, min_periods=20).mean()
+    x["ema_50"] = close.ewm(span=50, adjust=False, min_periods=50).mean()
+    x["ema_200"] = close.ewm(span=200, adjust=False, min_periods=200).mean()
 
-    x["sma_20"] = x.close.rolling(20).mean()
-    x["sma_50"] = x.close.rolling(50).mean()
-    x["ema_20"] = x.close.ewm(span=20, adjust=False).mean()
-
-    delta = x.close.diff()
-    gain = delta.clip(lower=0).rolling(14).mean()
-    loss = -delta.clip(upper=0).rolling(14).mean()
+    delta = close.diff()
+    gain = delta.clip(lower=0).rolling(14, min_periods=14).mean()
+    loss = -delta.clip(upper=0).rolling(14, min_periods=14).mean()
     rs = gain / loss.replace(0, np.nan)
-    x["rsi"] = 100 - (100 / (1 + rs))
+    rsi = 100 - (100 / (1 + rs))
+    rsi = rsi.mask((loss == 0) & (gain > 0), 100)
+    rsi = rsi.mask((loss == 0) & (gain == 0), 50)
+    x["rsi"] = rsi
 
-    fast = x.close.ewm(span=12, adjust=False).mean()
-    slow = x.close.ewm(span=26, adjust=False).mean()
+    fast = close.ewm(span=12, adjust=False).mean()
+    slow = close.ewm(span=26, adjust=False).mean()
     x["macd"] = fast - slow
-    x["macd_signal"] = x.macd.ewm(span=9, adjust=False).mean()
+    x["macd_signal"] = x["macd"].ewm(span=9, adjust=False).mean()
+    x["macd_hist"] = x["macd"] - x["macd_signal"]
+
+    x["bb_mid"] = close.rolling(20, min_periods=20).mean()
+    rolling_std = close.rolling(20, min_periods=20).std()
+    x["bb_upper"] = x["bb_mid"] + 2 * rolling_std
+    x["bb_lower"] = x["bb_mid"] - 2 * rolling_std
+
+    high = pd.to_numeric(x.get("high", close), errors="coerce")
+    low = pd.to_numeric(x.get("low", close), errors="coerce")
+    previous = close.shift(1)
+    true_range = pd.concat([(high-low).abs(), (high-previous).abs(), (low-previous).abs()], axis=1).max(axis=1)
+    x["atr_14"] = true_range.rolling(14, min_periods=14).mean()
+
+    lowest = low.rolling(14, min_periods=14).min()
+    highest = high.rolling(14, min_periods=14).max()
+    spread = (highest - lowest).replace(0, np.nan)
+    x["stoch_k"] = 100 * (close - lowest) / spread
+    x["stoch_d"] = x["stoch_k"].rolling(3, min_periods=3).mean()
+
+    volume = pd.to_numeric(x.get("volume", pd.Series(np.nan, index=x.index)), errors="coerce")
+    x["volume_sma_20"] = volume.rolling(20, min_periods=10).mean()
+    x["volume_ratio"] = volume / x["volume_sma_20"].replace(0, np.nan)
+    direction = np.sign(close.diff()).fillna(0)
+    x["obv"] = (direction * volume.fillna(0)).cumsum()
+
+    for period in (1, 5, 20):
+        x[f"return_{period}"] = close.pct_change(period) * 100
+    x["volatility_20"] = close.pct_change().rolling(20, min_periods=20).std() * np.sqrt(252) * 100
     return x
 
 
