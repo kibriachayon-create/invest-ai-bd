@@ -79,7 +79,6 @@ def start_scan_job(scan_key, universe, config=None):
 
 
 def save_checkpoint(scan_key, symbol, status, payload):
-    init_scan_store()
     stamp=datetime.now(timezone.utc).isoformat()
     with db.get_conn() as conn:
         conn.execute(
@@ -105,4 +104,4 @@ def finish_scan_job(scan_key, status="completed"):
 def latest_incomplete_scan_job():
     init_scan_store()
     with db.get_conn() as conn:
-        return conn.execute("SELECT * FROM investment_scan_jobs WHERE status='running' ORDER BY updated_at DESC LIMIT 1").fetchone()
+        return conn.execute("SELECT * FROM investment_scan_jobs WHERE status IN ('running','needs_retry') ORDER BY updated_at DESC LIMIT 1").fetchone()
