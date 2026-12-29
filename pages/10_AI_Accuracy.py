@@ -73,6 +73,7 @@ start_fetch = (pd.Timestamp(min_pred) - pd.Timedelta(days=10)).date().isoformat(
 end_fetch = today.isoformat()
 
 results = []
+pending = []
 symbols = sorted(df["symbol"].unique())
 
 progress = st.progress(0.0)
@@ -102,8 +103,14 @@ for idx, sym in enumerate(symbols):
                 exit_price = float(after["close"].iloc[h])
                 exit_date = after["date"].iloc[h]
             else:
-                exit_price = float(after["close"].iloc[-1])
-                exit_date = after["date"].iloc[-1]
+                pending.append({
+                    "Model": row.get("model", ""), "Symbol": sym,
+                    "Pred Date": row["pred_date"], "Horizon (sessions)": h,
+                    "Available sessions": max(len(after) - 1, 0),
+                    "Latest available date": after["date"].iloc[-1].date(),
+                    "Status": "Pending - horizon not completed",
+                })
+                continue
             ret_pct = (exit_price / entry_price - 1) * 100
             results.append({
                 "Model": row.get("model", ""),
@@ -124,8 +131,13 @@ for idx, sym in enumerate(symbols):
 status.empty()
 progress.empty()
 
+if pending:
+    st.subheader("Pending evaluations")
+    st.caption("Predictions are not counted as wins or losses until the full trading-session horizon has elapsed.")
+    st.dataframe(pd.DataFrame(pending), use_container_width=True, hide_index=True)
+
 if not results:
-    st.warning("Could not evaluate any predictions (no price data after prediction dates yet).")
+    st.warning("No prediction has completed the selected evaluation horizons yet. Pending predictions are excluded from the leaderboard.")
     st.stop()
 
 res_df = pd.DataFrame(results)
