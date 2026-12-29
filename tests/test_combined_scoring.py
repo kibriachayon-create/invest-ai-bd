@@ -22,7 +22,7 @@ class CombinedScoringTests(unittest.TestCase):
                   "debt_equity": -1, "operating_cash_flow": 100,
                   "revenue_growth": 12, "profit_growth": 14, "dividend": 5}
         scored = score_fundamentals(values)
-        self.assertNotIn("debt_equity", [k for k in values if k not in scored["missing"]])
+        self.assertIn("debt_equity", scored["missing"])
         self.assertEqual(scored["coverage"], 90)
 
     def test_low_fundamental_coverage_is_not_eligible(self):
