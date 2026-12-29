@@ -52,6 +52,27 @@ cols=st.columns(5)
 for col,label,key in zip(cols,["Discovered","Attempted","Processed","Eligible","Excluded"],["discovered","attempted","history_and_fundamental_processed","eligible","excluded"]):
     col.metric(label,f"{counts.get(key,0):,}")
 
+all_rows=result.get("all_rows",pd.DataFrame())
+if not isinstance(all_rows,pd.DataFrame): all_rows=pd.DataFrame(all_rows)
+if not all_rows.empty:
+    fundamental_top=all_rows[all_rows.get("fundamental_eligible",False)==True].copy() if "fundamental_eligible" in all_rows else pd.DataFrame()
+    technical_top=all_rows[all_rows.get("technical_eligible",False)==True].copy() if "technical_eligible" in all_rows else pd.DataFrame()
+    if not fundamental_top.empty:
+        fundamental_top=fundamental_top.sort_values(["fundamental_score","fundamental_coverage","symbol"],ascending=[False,False,True]).head(10)
+    if not technical_top.empty:
+        technical_top=technical_top.sort_values(["technical_score","technical_coverage","symbol"],ascending=[False,False,True]).head(10)
+    ft,tt,ct=st.tabs(["Best Fundamental 10","Best Technical 10","Best Combined 10"])
+    with ft:
+        st.caption("Fundamental eligibility only: at least 70% field coverage and positive EPS. Technical and liquidity filters are not applied to this separate research list.")
+        if fundamental_top.empty: st.info("No companies meet the fundamental coverage rules.")
+        else: st.dataframe(fundamental_top[[c for c in ["symbol","fundamental_score","fundamental_coverage","fundamentals","missing_fundamentals"] if c in fundamental_top]].rename(columns={"symbol":"Symbol","fundamental_score":"Fundamental score","fundamental_coverage":"Coverage %"}),use_container_width=True,hide_index=True)
+    with tt:
+        st.caption("Technical eligibility only: at least 55 history observations and non-stale history. This is not a buy signal.")
+        if technical_top.empty: st.info("No companies meet the technical history rules.")
+        else: st.dataframe(technical_top[[c for c in ["symbol","technical_score","technical_coverage","price","technical"] if c in technical_top]].rename(columns={"symbol":"Symbol","technical_score":"Technical score","technical_coverage":"Coverage %","price":"Latest price"}),use_container_width=True,hide_index=True)
+    with ct:
+        st.caption("The combined list below applies all eligibility filters and the 55/30/15 deterministic weighting.")
+
 ranked=result.get("ranked",pd.DataFrame())
 if not isinstance(ranked,pd.DataFrame): ranked=pd.DataFrame(ranked)
 if ranked.empty:
