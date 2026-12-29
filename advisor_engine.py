@@ -69,8 +69,7 @@ def extract_fundamentals(details: Any, pe_data: Any = None, symbol: str | None =
                 matched = frame[frame[symbol_col].astype(str).str.upper().str.strip().eq(str(symbol).upper().strip())]
                 if len(matched) == 1:
                     flat.update(_flatten(matched.iloc[0].to_dict(), "pe"))
-            elif len(frame) == 1:
-                flat.update(_flatten(frame.iloc[0].to_dict(), "pe"))
+            # Without an identifiable symbol column, the market-wide P/E payload is ambiguous.
     return {
         "eps": _find_metric(flat, [r"\beps\b", r"earnings per share"]),
         "pe": _find_metric(flat, [r"\bp e\b", r"price earnings", r"price earning"]),
