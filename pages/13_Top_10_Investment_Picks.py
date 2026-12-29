@@ -91,22 +91,22 @@ with tab_f:
     if fundamental_top.empty:
         st.info("No company met the fundamental eligibility rules.")
     else:
-        cols=["symbol","fundamental_score","fundamental_coverage","missing_fundamentals","fundamentals"]
-        st.dataframe(fundamental_top[[c for c in cols if c in fundamental_top]].rename(columns={"symbol":"Symbol","fundamental_score":"Fundamental score","fundamental_coverage":"Coverage %"}),use_container_width=True,hide_index=True)
+        cols=["symbol","company","fundamental_score","fundamental_coverage","missing_fundamentals","fundamentals"]
+        st.dataframe(fundamental_top[[c for c in cols if c in fundamental_top]].rename(columns={"symbol":"Symbol","company":"Company","fundamental_score":"Fundamental score","fundamental_coverage":"Coverage %"}),use_container_width=True,hide_index=True)
 with tab_t:
     st.caption("Technical quality only. Requires at least 55 daily observations and a non-stale history. Not a buy signal.")
     if technical_top.empty:
         st.info("No company met the technical eligibility rules.")
     else:
-        cols=["symbol","technical_score","technical_coverage","price","technical"]
-        st.dataframe(technical_top[[c for c in cols if c in technical_top]].rename(columns={"symbol":"Symbol","technical_score":"Technical score","technical_coverage":"Coverage %","price":"Latest price"}),use_container_width=True,hide_index=True)
+        cols=["symbol","company","technical_score","technical_coverage","price","technical"]
+        st.dataframe(technical_top[[c for c in cols if c in technical_top]].rename(columns={"symbol":"Symbol","company":"Company","technical_score":"Technical score","technical_coverage":"Coverage %","price":"Latest price"}),use_container_width=True,hide_index=True)
 with tab_c:
     st.caption("Combined score = Fundamental 55% + Technical 30% + Liquidity 15%. Ownership is not scored because comparable ownership data is not yet integrated.")
     if ranked.empty:
         st.warning("No stock passed all eligibility checks. The Top 10 will not be filled with incomplete candidates.")
     else:
-        cols=["rank","symbol","price","combined_score","fundamental_score","fundamental_coverage","technical_score","liquidity_score","median_value_bdt_proxy","data_confidence"]
-        st.dataframe(ranked[[c for c in cols if c in ranked]].rename(columns={"rank":"Rank","symbol":"Symbol","price":"Latest price ৳","combined_score":"Combined","fundamental_score":"Fundamental","fundamental_coverage":"Fundamental coverage %","technical_score":"Technical","liquidity_score":"Liquidity","median_value_bdt_proxy":"Median daily value proxy ৳","data_confidence":"Data confidence"}),use_container_width=True,hide_index=True)
+        cols=["rank","symbol","company","price","combined_score","fundamental_score","fundamental_coverage","technical_score","liquidity_score","median_value_bdt_proxy","data_confidence"]
+        st.dataframe(ranked[[c for c in cols if c in ranked]].rename(columns={"rank":"Rank","symbol":"Symbol","company":"Company","price":"Latest price ৳","combined_score":"Combined","fundamental_score":"Fundamental","fundamental_coverage":"Fundamental coverage %","technical_score":"Technical","liquidity_score":"Liquidity","median_value_bdt_proxy":"Median daily value proxy ৳","data_confidence":"Data confidence"}),use_container_width=True,hide_index=True)
         st.download_button("Download combined Top 10 CSV",ranked.to_csv(index=False).encode("utf-8-sig"),"invest_ai_bd_top10.csv","text/csv")
 
 if not ranked.empty:
