@@ -19,6 +19,9 @@ db.init_db()
 
 st.set_page_config(page_title="Stock Chart, Fundamentals & News", layout="wide")
 
+from ui_theme import render_shell
+render_shell("Stock Research")
+
 st.markdown("""
 <style>
 .stApp { background: #000000 !important; color: #f3f4f6 !important; }
