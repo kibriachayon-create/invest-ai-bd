@@ -8,6 +8,9 @@ from bdshare import get_historical_data
 db.init_db()
 
 st.set_page_config(page_title="AI Accuracy Checker", layout="wide")
+
+from ui_theme import render_shell
+render_shell("AI Accuracy")
 st.title("🎯 AI Accuracy Checker")
 st.caption(
     "Compares saved model predictions (stored in Supabase) against actual DSE price movement "

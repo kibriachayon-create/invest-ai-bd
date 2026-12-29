@@ -9,6 +9,9 @@ from scan_store import latest_scan, scan_history, save_explanations, latest_inco
 from ai_explanations import explain_candidates
 
 st.set_page_config(page_title="Top 10 Investment Picks | INVEST-AI BD",page_icon="🏆",layout="wide")
+
+from ui_theme import render_shell
+render_shell("Top 10 Picks")
 st.title("🏆 Investment Intelligence")
 st.caption("Three independent research lists plus a coverage-controlled combined shortlist. Deterministic calculations rank stocks; AI explains evidence only.")
 
