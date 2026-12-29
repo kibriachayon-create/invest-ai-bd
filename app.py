@@ -25,7 +25,7 @@ from ai_context import build_portfolio_context
 apply_black_theme()
 db.init_db()
 
-APP_VERSION = "4.8.0"
+APP_VERSION = "4.9.0"
 HISTORY_DAYS = 550
 FRESHNESS_DAYS = 10
 
