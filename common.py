@@ -1,8 +1,8 @@
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 import streamlit as st
 
 DHAKA = ZoneInfo("Asia/Dhaka")
@@ -107,7 +107,10 @@ def norm_prices(raw):
 
     for c in ["high", "low", "close", "ycp", "change", "trade", "value", "volume"]:
         if c in df.columns:
-            df[c] = pd.to_numeric(df[c], errors="coerce")
+            df[c] = pd.to_numeric(
+                df[c].astype(str).str.replace(",", "", regex=False),
+                errors="coerce",
+            )
 
     return df.drop_duplicates("symbol", keep="last")
 
@@ -181,7 +184,10 @@ def get_history(symbol, days=550):
 
     for c in ["close", "high", "low", "open", "volume"]:
         if c in df.columns:
-            df[c] = pd.to_numeric(df[c], errors="coerce")
+            df[c] = pd.to_numeric(
+                df[c].astype(str).str.replace(",", "", regex=False),
+                errors="coerce",
+            )
 
     if "close" not in df.columns:
         c = next((x for x in ["ltp", "price"] if x in df.columns), None)
@@ -214,14 +220,13 @@ def add_indicators(df):
     return x
 
 
-def secret(name):
+def secret(name, default=""):
     try:
-        return st.secrets.get(name, "")
+        return st.secrets.get(name, default) or default
     except Exception:
-        return ""
+        return default
 
 
-# ---- Black terminal theme for all pages ----
 def apply_black_theme():
     st.markdown(
         """
@@ -264,7 +269,6 @@ h1, h2, h3, h4 {
     )
 
 
-# Safe auto-call for pages that import common after set_page_config.
 try:
     apply_black_theme()
 except Exception:
