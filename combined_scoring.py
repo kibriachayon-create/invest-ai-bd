@@ -73,7 +73,7 @@ def extract_fundamentals(details: Any, pe_data: Any, symbol: str) -> dict[str, f
     flat.update({f"pe {k}": v for k, v in pe_row.items()})
     return {
         "eps": _metric(flat, [r"\beps\b", r"earnings per share"]),
-        "pe": _metric(flat, [r"\bp e\b", r"price earnings", r"price earning"]),
+        "pe": _metric(flat, [r"\bp e\b", r"\bpe\b", r"price earnings", r"price earning"]),
         "nav": _metric(flat, [r"\bnav\b", r"net asset value per share"]),
         "roe": _metric(flat, [r"\broe\b", r"return on equity"]),
         "roa": _metric(flat, [r"\broa\b", r"return on assets"]),
