@@ -129,7 +129,7 @@ def score_long_term(fundamentals: dict[str, float]) -> dict[str, Any]:
         ("Revenue growth", "revenue_growth"), ("Profit growth", "profit_growth"),
         ("Dividend", "dividend")
     ] if not np.isfinite(f[key])]
-    rating = "Insufficient data" if score is None or weight_available < 35 else (
+    rating = "Insufficient data" if score is None or weight_available < 70 else (
         "Strong fundamentals" if score >= 80 else "Positive fundamentals" if score >= 65
         else "Mixed fundamentals" if score >= 50 else "Weak fundamentals")
     reasons = [x[2] for x in parts.values()]
