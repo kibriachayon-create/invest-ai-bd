@@ -28,6 +28,21 @@ def _symbols(raw):
     return sorted({str(x).strip().upper() for x in df[col].dropna() if str(x).strip() and str(x).lower()!="nan"})
 
 
+def _company_name(details):
+    if isinstance(details,pd.DataFrame) and not details.empty:
+        row=details.iloc[0].to_dict()
+    elif isinstance(details,dict):
+        row=details
+    else:
+        return ""
+    for key,value in row.items():
+        name=str(key).strip().lower().replace("_"," ")
+        if any(token in name for token in ("company name","security name","issuer name","name of company")):
+            if value is not None and str(value).strip():
+                return str(value).strip()
+    return ""
+
+
 def run_full_scan(progress=None,status=None,min_fundamental_coverage=70,
                   min_liquidity_proxy=0,scan_key=None):
     fns,err=bd_functions()
@@ -83,7 +98,7 @@ def run_full_scan(progress=None,status=None,min_fundamental_coverage=70,
                 try: details=fns["get_company_details"](symbol)
                 except Exception: details=None
                 fundamentals=extract_fundamentals(details,pe_data,symbol)
-                candidate=calculate_candidate(symbol,"",history,fundamentals,price_row.get("ltp"),source)
+                candidate=calculate_candidate(symbol,_company_name(details),history,fundamentals,price_row.get("ltp"),source)
                 candidate["history_rows"]=len(history)
                 candidate["history_date"]=str(history["date"].iloc[-1].date()) if "date" in history and len(history) else None
                 candidate["scan_universe"]="trading-code/current-feed union"
