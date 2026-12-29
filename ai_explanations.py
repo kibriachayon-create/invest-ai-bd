@@ -40,7 +40,7 @@ def explain_candidates(rows, run_id=""):
                     "The deterministic score already ranks the candidates; do not change ranks or scores. "
                     "For each stock return JSON with symbol, thesis, supporting_evidence, risks, missing_information, "
                     "thesis_invalidation_conditions, horizon_note. State when a field is a proxy or unavailable. "
-                    "No buy/sell imperative. Return a JSON array only."
+                    "No buy/sell imperative. Return a JSON object with one key named explanations containing an array of candidate explanations."
                 )},
                 {"role":"user","content":json.dumps(candidates,default=str)}
             ],
