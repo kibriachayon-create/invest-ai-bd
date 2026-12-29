@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 from combined_scoring import match_pe_row, extract_fundamentals, score_fundamentals, score_technicals, calculate_candidate, rank_candidates
+from advisor_engine import extract_fundamentals as extract_advisor_fundamentals
 
 
 class CombinedScoringTests(unittest.TestCase):
@@ -16,6 +17,16 @@ class CombinedScoringTests(unittest.TestCase):
 
     def test_pe_table_without_symbol_is_not_assigned(self):
         self.assertEqual(match_pe_row(pd.DataFrame([{"P/E": 7.0}, {"P/E": 9.0}]), "AAA"), {})
+        metrics = extract_advisor_fundamentals({"EPS": 1.2}, pd.DataFrame([{"P/E": 7.0}]), "AAA")
+        self.assertTrue(np.isnan(metrics["pe"]))
+
+    def test_advisor_pe_is_symbol_matched(self):
+        data = pd.DataFrame([
+            {"trading_code": "AAA", "P/E": 8.5},
+            {"trading_code": "BBB", "P/E": 19.0},
+        ])
+        metrics = extract_advisor_fundamentals({"EPS": 1.2}, data, "BBB")
+        self.assertEqual(metrics["pe"], 19.0)
 
     def test_negative_debt_equity_does_not_receive_points(self):
         values = {"eps": 5, "pe": 10, "nav": 50, "roe": 15, "roa": 5,
