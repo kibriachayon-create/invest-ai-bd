@@ -30,7 +30,7 @@ def _safe_float(v, default=None):
         return default
     try:
         f = float(v)
-        if f != f:  # NaN
+        if f != f:
             return default
         return f
     except Exception:
@@ -94,6 +94,7 @@ def get_conn():
     if IS_POSTGRES:
         import psycopg2
         import psycopg2.extras
+
         raw = psycopg2.connect(
             DATABASE_URL,
             connect_timeout=10,
@@ -104,6 +105,7 @@ def get_conn():
         raw = sqlite3.connect(DB_PATH, check_same_thread=False)
         raw.row_factory = sqlite3.Row
         conn = _Conn(raw, False)
+
     try:
         yield conn
         conn.commit()
@@ -181,6 +183,26 @@ def init_db():
             rank INTEGER,
             UNIQUE(scan_date, symbol)
         )""",
+        """CREATE TABLE IF NOT EXISTS technical_rankings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_date TEXT NOT NULL,
+            rank INTEGER,
+            symbol TEXT NOT NULL,
+            company TEXT,
+            score REAL,
+            rating TEXT,
+            ltp REAL,
+            traded_value REAL,
+            volume REAL,
+            price_source TEXT,
+            rsi REAL,
+            return_5d REAL,
+            return_20d REAL,
+            close REAL,
+            latest_date TEXT,
+            history_rows INTEGER,
+            UNIQUE(run_date, symbol)
+        )""",
     ]
 
     pg_ddl = [
@@ -249,6 +271,26 @@ def init_db():
             rank INTEGER,
             UNIQUE(scan_date, symbol)
         )""",
+        """CREATE TABLE IF NOT EXISTS technical_rankings (
+            id SERIAL PRIMARY KEY,
+            run_date TEXT NOT NULL,
+            rank INTEGER,
+            symbol TEXT NOT NULL,
+            company TEXT,
+            score DOUBLE PRECISION,
+            rating TEXT,
+            ltp DOUBLE PRECISION,
+            traded_value DOUBLE PRECISION,
+            volume DOUBLE PRECISION,
+            price_source TEXT,
+            rsi DOUBLE PRECISION,
+            return_5d DOUBLE PRECISION,
+            return_20d DOUBLE PRECISION,
+            close DOUBLE PRECISION,
+            latest_date TEXT,
+            history_rows INTEGER,
+            UNIQUE(run_date, symbol)
+        )""",
     ]
 
     with get_conn() as conn:
@@ -272,15 +314,13 @@ def add_transaction(symbol, side, trade_date, price, quantity, fees=0.0, note=""
 def list_transactions(symbol: Optional[str] = None):
     with get_conn() as conn:
         if symbol:
-            rows = conn.execute(
+            return conn.execute(
                 "SELECT * FROM transactions WHERE symbol=? ORDER BY trade_date, id",
                 (symbol.upper(),),
             ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM transactions ORDER BY trade_date, id"
-            ).fetchall()
-        return rows
+        return conn.execute(
+            "SELECT * FROM transactions ORDER BY trade_date, id"
+        ).fetchall()
 
 
 def delete_transaction(tx_id: int):
@@ -307,21 +347,22 @@ def remove_watch(symbol: str):
 
 def list_watch():
     with get_conn() as conn:
-        rows = conn.execute(
+        return conn.execute(
             "SELECT * FROM watchlist ORDER BY added_date DESC"
         ).fetchall()
-        return rows
 
 
 def compute_holdings():
     txs = list_transactions()
     state = {}
+
     for t in txs:
         sym = t["symbol"]
         qty = float(t["quantity"])
         price = float(t["price"])
         fees = float(t["fees"] or 0)
         s = state.setdefault(sym, {"qty": 0.0, "cost": 0.0, "realized": 0.0})
+
         if t["side"] == "BUY":
             s["qty"] += qty
             s["cost"] += qty * price + fees
@@ -336,6 +377,7 @@ def compute_holdings():
             if s["qty"] <= 1e-9:
                 s["qty"] = 0.0
                 s["cost"] = 0.0
+
     out = []
     for sym, s in state.items():
         avg = (s["cost"] / s["qty"]) if s["qty"] > 0 else 0.0
@@ -355,6 +397,7 @@ def portfolio_summary(price_lookup: dict) -> dict:
     total_cost = 0.0
     total_mv = 0.0
     total_realized = 0.0
+
     for h in holdings:
         sym = h["symbol"]
         price = price_lookup.get(sym)
@@ -365,6 +408,7 @@ def portfolio_summary(price_lookup: dict) -> dict:
         total_realized += h["realized_pl"]
         if mv is not None:
             total_mv += mv
+
     return {
         "rows": rows,
         "total_cost": round(total_cost, 2),
@@ -398,10 +442,9 @@ def save_snapshot(summary: dict):
 
 def equity_curve():
     with get_conn() as conn:
-        rows = conn.execute(
+        return conn.execute(
             "SELECT snap_date, market_value FROM snapshots ORDER BY snap_date"
         ).fetchall()
-        return rows
 
 
 def save_ai_run(models="", rows_sent=0, note=""):
@@ -459,32 +502,27 @@ def save_ai_predictions(pred_date, rows, run_id=None):
 def list_ai_predictions(pred_date=None):
     with get_conn() as conn:
         if pred_date:
-            rows = conn.execute(
+            return conn.execute(
                 "SELECT * FROM ai_predictions WHERE pred_date=? ORDER BY model, rank",
                 (pred_date,),
             ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM ai_predictions ORDER BY pred_date DESC, model, rank"
-            ).fetchall()
-        return rows
+        return conn.execute(
+            "SELECT * FROM ai_predictions ORDER BY pred_date DESC, model, rank"
+        ).fetchall()
 
 
 def list_ai_runs():
     with get_conn() as conn:
-        return conn.execute(
-            "SELECT * FROM ai_runs ORDER BY run_at DESC"
-        ).fetchall()
+        return conn.execute("SELECT * FROM ai_runs ORDER BY run_at DESC").fetchall()
 
 
 def save_ownership_scan(scan_date, rows):
     if not rows:
         return 0
+
     with get_conn() as conn:
-        conn.execute(
-            "DELETE FROM ownership_scans WHERE scan_date=?",
-            (scan_date,),
-        )
+        conn.execute("DELETE FROM ownership_scans WHERE scan_date=?", (scan_date,))
+
         for r in rows:
             params = (
                 scan_date,
@@ -505,6 +543,7 @@ def save_ownership_scan(scan_date, rows):
                 _safe_int(r.get("Core positive count"), 0),
                 _safe_int(r.get("Rank"), 0),
             )
+
             if IS_POSTGRES:
                 conn.execute(
                     """INSERT INTO ownership_scans
@@ -545,21 +584,20 @@ def save_ownership_scan(scan_date, rows):
                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     params,
                 )
+
     return len(rows)
 
 
 def list_ownership_scans(scan_date=None):
     with get_conn() as conn:
         if scan_date:
-            rows = conn.execute(
+            return conn.execute(
                 "SELECT * FROM ownership_scans WHERE scan_date=? ORDER BY rank",
                 (scan_date,),
             ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM ownership_scans ORDER BY scan_date DESC, rank"
-            ).fetchall()
-        return rows
+        return conn.execute(
+            "SELECT * FROM ownership_scans ORDER BY scan_date DESC, rank"
+        ).fetchall()
 
 
 def latest_ownership_scan_date():
@@ -568,3 +606,85 @@ def latest_ownership_scan_date():
             "SELECT scan_date FROM ownership_scans ORDER BY scan_date DESC LIMIT 1"
         ).fetchone()
         return row["scan_date"] if row else None
+
+
+# ------------------------------------------------------------
+# Saved technical ranking
+# ------------------------------------------------------------
+def save_technical_ranking(rows, run_date=None):
+    if not rows:
+        return 0
+
+    run_date = run_date or date.today().isoformat()
+
+    with get_conn() as conn:
+        conn.execute("DELETE FROM technical_rankings WHERE run_date=?", (run_date,))
+
+        for r in rows:
+            params = (
+                run_date,
+                _safe_int(r.get("Rank"), 0),
+                str(r.get("Symbol", "")).upper(),
+                str(r.get("Company", "") or ""),
+                _safe_float(r.get("score")),
+                str(r.get("rating", "") or ""),
+                _safe_float(r.get("LTP")),
+                _safe_float(r.get("Traded Value")),
+                _safe_float(r.get("Volume")),
+                str(r.get("Price Source", "") or ""),
+                _safe_float(r.get("rsi")),
+                _safe_float(r.get("return_5d")),
+                _safe_float(r.get("return_20d")),
+                _safe_float(r.get("close")),
+                str(r.get("latest_date", "") or ""),
+                _safe_int(r.get("History Rows"), 0),
+            )
+
+            if IS_POSTGRES:
+                conn.execute(
+                    """INSERT INTO technical_rankings
+                       (run_date, rank, symbol, company, score, rating,
+                        ltp, traded_value, volume, price_source,
+                        rsi, return_5d, return_20d, close, latest_date, history_rows)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT (run_date, symbol) DO UPDATE SET
+                         rank=excluded.rank,
+                         company=excluded.company,
+                         score=excluded.score,
+                         rating=excluded.rating,
+                         ltp=excluded.ltp,
+                         traded_value=excluded.traded_value,
+                         volume=excluded.volume,
+                         price_source=excluded.price_source,
+                         rsi=excluded.rsi,
+                         return_5d=excluded.return_5d,
+                         return_20d=excluded.return_20d,
+                         close=excluded.close,
+                         latest_date=excluded.latest_date,
+                         history_rows=excluded.history_rows""",
+                    params,
+                )
+            else:
+                conn.execute(
+                    """INSERT OR REPLACE INTO technical_rankings
+                       (run_date, rank, symbol, company, score, rating,
+                        ltp, traded_value, volume, price_source,
+                        rsi, return_5d, return_20d, close, latest_date, history_rows)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    params,
+                )
+
+    return len(rows)
+
+
+def latest_technical_ranking():
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT run_date FROM technical_rankings ORDER BY run_date DESC LIMIT 1"
+        ).fetchone()
+        if not row:
+            return []
+        return conn.execute(
+            "SELECT * FROM technical_rankings WHERE run_date=? ORDER BY rank",
+            (row["run_date"],),
+        ).fetchall()
