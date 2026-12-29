@@ -6,6 +6,7 @@ import streamlit as st
 from investment_scan import run_full_scan
 from scan_store import latest_scan, scan_history
 from ai_explanations import explain_candidates
+from scan_store import save_explanations
 
 st.set_page_config(page_title="Top 10 Investment Picks | INVEST-AI BD",page_icon="🏆",layout="wide")
 st.title("🏆 Top 10 Investment Picks")
@@ -80,7 +81,12 @@ else:
     if st.button("✨ Generate AI explanations for these candidates",use_container_width=True):
         payload=top.to_dict("records")
         with st.spinner("Generating evidence-constrained explanations…"):
-            st.session_state["top10_explanations"]=explain_candidates(payload,result.get("run_id",""))
+            ai_result=explain_candidates(payload,result.get("run_id",""))
+            st.session_state["top10_explanations"]=ai_result
+            try:
+                save_explanations(result.get("run_id",""),ai_result.get("provider","Unknown"),ai_result.get("explanations",[]))
+            except Exception as exc:
+                st.warning(f"AI explanation is available for this session but could not be saved: {type(exc).__name__}")
     ai=st.session_state.get("top10_explanations")
     if ai:
         st.subheader("AI research explanations")
