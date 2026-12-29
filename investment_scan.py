@@ -120,7 +120,7 @@ def run_full_scan(progress=None,status=None,min_fundamental_coverage=70,
             by_symbol[sym]["scan_status"]=record.get("status","excluded")
     persisted=list(by_symbol.values())
     run_id=save_scan(persisted,counts,config)
-    finish_scan_job(scan_key,"completed")
+    finish_scan_job(scan_key,"needs_retry" if failures else "completed")
     return {"run_id":run_id,"scan_key":scan_key,"ranked":ranked,
             "all_rows":pd.DataFrame(persisted),"exclusions":pd.DataFrame(exclusions),
             "counts":counts}
