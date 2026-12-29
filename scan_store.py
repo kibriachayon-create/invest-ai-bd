@@ -40,7 +40,7 @@ def latest_scan():
     with db.get_conn() as conn:
         run=conn.execute("SELECT * FROM investment_scan_runs ORDER BY scan_at DESC LIMIT 1").fetchone()
         if not run: return None, pd.DataFrame()
-        rows=conn.execute("SELECT payload_json FROM investment_scan_results WHERE run_id=? ORDER BY rank", (run["run_id"],)).fetchall()
+        rows=conn.execute("SELECT payload_json FROM investment_scan_results WHERE run_id=? ORDER BY CASE WHEN rank IS NULL THEN 1 ELSE 0 END, rank ASC, symbol ASC", (run["run_id"],)).fetchall()
     data=[json.loads(x["payload_json"]) for x in rows]
     return run,pd.DataFrame(data)
 
@@ -56,5 +56,5 @@ def save_explanations(run_id, provider, explanations):
     stamp=datetime.now(timezone.utc).isoformat()
     with db.get_conn() as conn:
         for item in explanations:
-            conn.execute("INSERT INTO investment_pick_explanations (run_id,symbol,provider,explanation_json,created_at) VALUES (?,?,?,?,?)",
+            conn.execute("INSERT INTO investment_pick_explanations (run_id,symbol,provider,explanation_json,created_at) VALUES (?,?,?,?,?) ON CONFLICT (run_id,symbol) DO UPDATE SET provider=excluded.provider, explanation_json=excluded.explanation_json, created_at=excluded.created_at",
                          (run_id,str(item.get("symbol","")),str(provider),json.dumps(item,default=str),stamp))
