@@ -12,6 +12,10 @@ def init_scan_store():
         conn.execute("""CREATE TABLE IF NOT EXISTS investment_scan_runs (
             run_id TEXT PRIMARY KEY, scan_at TEXT NOT NULL, scoring_version TEXT NOT NULL,
             config_json TEXT NOT NULL, counts_json TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS investment_pick_explanations (
+            run_id TEXT NOT NULL, symbol TEXT NOT NULL, provider TEXT NOT NULL,
+            explanation_json TEXT NOT NULL, created_at TEXT NOT NULL,
+            PRIMARY KEY (run_id, symbol))""")
         conn.execute("""CREATE TABLE IF NOT EXISTS investment_scan_results (
             run_id TEXT NOT NULL, symbol TEXT NOT NULL, rank INTEGER, combined_score DOUBLE PRECISION,
             eligible INTEGER NOT NULL, payload_json TEXT NOT NULL,
@@ -45,3 +49,12 @@ def scan_history(limit=20):
     init_scan_store()
     with db.get_conn() as conn:
         return conn.execute("SELECT * FROM investment_scan_runs ORDER BY scan_at DESC LIMIT ?",(int(limit),)).fetchall()
+
+
+def save_explanations(run_id, provider, explanations):
+    init_scan_store()
+    stamp=datetime.now(timezone.utc).isoformat()
+    with db.get_conn() as conn:
+        for item in explanations:
+            conn.execute("INSERT INTO investment_pick_explanations (run_id,symbol,provider,explanation_json,created_at) VALUES (?,?,?,?,?)",
+                         (run_id,str(item.get("symbol","")),str(provider),json.dumps(item,default=str),stamp))
