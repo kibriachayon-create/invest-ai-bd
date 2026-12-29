@@ -9,6 +9,8 @@ from scan_store import (save_scan, start_scan_job, save_checkpoint,
 
 
 def _symbols(raw):
+    if isinstance(raw,(list,tuple)) and raw and all(not isinstance(x,(dict,list,tuple)) for x in raw):
+        return sorted({str(x).strip().upper() for x in raw if str(x).strip() and str(x).lower()!="nan"})
     if isinstance(raw,pd.DataFrame):
         df=raw.copy()
     elif isinstance(raw,(list,tuple,dict)):
@@ -17,9 +19,11 @@ def _symbols(raw):
         return []
     df.columns=[str(c).strip().lower().replace(" ","_") for c in df.columns]
     col=next((c for c in df.columns if c in ("symbol","trading_code","code","tradingcode")),None)
-    if col is None:
+    if col is None and len(df.columns)==1:
+        col=df.columns[0]
+    if col is None and str(df.index.name or "").lower() in ("symbol","trading_code","code","tradingcode"):
         df=df.reset_index()
-        col=next((c for c in df.columns if c in ("index","level_0","trading_code","code")),None)
+        col=df.columns[0]
     if col is None: return []
     return sorted({str(x).strip().upper() for x in df[col].dropna() if str(x).strip() and str(x).lower()!="nan"})
 
