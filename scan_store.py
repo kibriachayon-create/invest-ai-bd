@@ -1,0 +1,47 @@
+"""Persistent scan history using the repository's configured SQLite/Postgres connection."""
+from __future__ import annotations
+import json
+import uuid
+from datetime import datetime, timezone
+import pandas as pd
+import db
+
+
+def init_scan_store():
+    with db.get_conn() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS investment_scan_runs (
+            run_id TEXT PRIMARY KEY, scan_at TEXT NOT NULL, scoring_version TEXT NOT NULL,
+            config_json TEXT NOT NULL, counts_json TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS investment_scan_results (
+            run_id TEXT NOT NULL, symbol TEXT NOT NULL, rank INTEGER, combined_score DOUBLE PRECISION,
+            eligible INTEGER NOT NULL, payload_json TEXT NOT NULL,
+            PRIMARY KEY (run_id, symbol))""")
+
+
+def save_scan(rows, counts, config=None, scoring_version="1.0"):
+    init_scan_store()
+    run_id=uuid.uuid4().hex
+    stamp=datetime.now(timezone.utc).isoformat()
+    with db.get_conn() as conn:
+        conn.execute("INSERT INTO investment_scan_runs (run_id,scan_at,scoring_version,config_json,counts_json) VALUES (?,?,?,?,?)",
+                     (run_id,stamp,scoring_version,json.dumps(config or {},default=str),json.dumps(counts or {},default=str)))
+        for row in rows:
+            conn.execute("INSERT INTO investment_scan_results (run_id,symbol,rank,combined_score,eligible,payload_json) VALUES (?,?,?,?,?,?)",
+                         (run_id,str(row.get("symbol","")),row.get("rank"),row.get("combined_score"),1 if row.get("eligible") else 0,json.dumps(row,default=str)))
+    return run_id
+
+
+def latest_scan():
+    init_scan_store()
+    with db.get_conn() as conn:
+        run=conn.execute("SELECT * FROM investment_scan_runs ORDER BY scan_at DESC LIMIT 1").fetchone()
+        if not run: return None, pd.DataFrame()
+        rows=conn.execute("SELECT payload_json FROM investment_scan_results WHERE run_id=? ORDER BY rank", (run["run_id"],)).fetchall()
+    data=[json.loads(x["payload_json"]) for x in rows]
+    return run,pd.DataFrame(data)
+
+
+def scan_history(limit=20):
+    init_scan_store()
+    with db.get_conn() as conn:
+        return conn.execute("SELECT * FROM investment_scan_runs ORDER BY scan_at DESC LIMIT ?",(int(limit),)).fetchall()
