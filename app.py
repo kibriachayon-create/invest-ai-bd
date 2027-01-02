@@ -86,10 +86,10 @@ st.caption("Portfolio management and new investment opportunities have equal pri
 a, b = st.columns(2)
 with a:
     st.markdown('<div class="ww-card"><div>▣ &nbsp; PORTFOLIO</div><h3>Manage Your Holdings</h3><p>Track transactions, market value, profit and loss, concentration, risk checks and evidence-led AI position reviews.</p></div>', unsafe_allow_html=True)
-    st.page_link("pages/16_Portfolio_Advisor.py", label="Open Portfolio", icon="▣", use_container_width=True)
+    st.page_link("pages/16_Portfolio_Advisor.py", label="Open Portfolio", use_container_width=True)
 with b:
     st.markdown('<div class="ww-card"><div>✦ &nbsp; INVESTMENT IDEAS</div><h3>Find Better Opportunities</h3><p>Review the balanced Top 10 shortlist using fundamental quality, technical trend and liquidity evidence.</p></div>', unsafe_allow_html=True)
-    st.page_link("pages/13_Top_10_Investment_Picks.py", label="Explore Investment Ideas", icon="✦", use_container_width=True)
+    st.page_link("pages/13_Top_10_Investment_Picks.py", label="Explore Investment Ideas", use_container_width=True)
 
 st.divider()
 st.subheader("Research & Intelligence")
