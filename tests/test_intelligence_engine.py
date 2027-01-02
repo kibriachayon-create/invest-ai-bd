@@ -1,7 +1,7 @@
 """Unit tests for deterministic recommendation evaluation."""
 import unittest
 
-from intelligence_engine import evaluate_recommendation, economic_sector_implications
+from intelligence_engine import evaluate_recommendation, economic_sector_implications, extract_structured_predictions
 
 
 class RecommendationEvaluationTests(unittest.TestCase):
@@ -47,6 +47,13 @@ class RecommendationEvaluationTests(unittest.TestCase):
         self.assertAlmostEqual(result["excess_return_pct"], -4.0)
         self.assertLess(result["max_drawdown_pct"], 0)
         self.assertIsNotNone(result["annualized_volatility_pct"])
+
+    def test_prediction_parser_rejects_unrequested_symbols(self):
+        payload = '{"predictions":[{"symbol":"SQURPHARMA","rank":1,"stance":"BUY","reason":"trend"},{"symbol":"FAKE","rank":2,"stance":"BUY"}]}'
+        rows = extract_structured_predictions(payload, ["SQURPHARMA"])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["symbol"], "SQURPHARMA")
+        self.assertIn("BUY", rows[0]["remark"])
 
     def test_macro_prompts_are_qualified(self):
         prompts = economic_sector_implications("Inflation", "8.5%")
