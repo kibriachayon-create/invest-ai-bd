@@ -13,7 +13,7 @@ st.set_page_config(
     page_title="INVEST-AI BD",
     page_icon="📈",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 import db
@@ -613,37 +613,38 @@ def render_ownership_table(rows):
 
 
 # ============================================================
-# SIDEBAR
+# DASHBOARD SETTINGS (embedded in the main page)
 # ============================================================
-with st.sidebar:
-    st.header("Settings")
-    st.caption(f"BDShare: {'ready' if not BD_ERR else BD_ERR}")
-
-    display_limit = st.selectbox(
-        "Ranking rows to display",
-        [50, 100, 200, 500, "All"],
-        index=0,
-    )
-    min_value_lakh = st.number_input(
-        "Minimum traded value (BDT lakh)",
-        min_value=0.0,
-        max_value=10000.0,
-        value=0.0,
-        step=1.0,
-    )
-    freshness_days = st.slider(
-        "Maximum historical-data age (calendar days)",
-        1, 30, FRESHNESS_DAYS,
-    )
-    exclude_mutual_funds = st.checkbox(
-        "Exclude mutual funds (symbols ending MF)",
-        value=False,
-    )
-    refresh_feed_btn = st.button(
-        "Refresh DSE live feed",
-        type="primary",
-        use_container_width=True,
-    )
+with st.expander("Dashboard settings", expanded=False):
+    settings_col1, settings_col2 = st.columns(2)
+    with settings_col1:
+        st.caption(f"BDShare: {'ready' if not BD_ERR else BD_ERR}")
+        display_limit = st.selectbox(
+            "Ranking rows to display",
+            [50, 100, 200, 500, "All"],
+            index=0,
+        )
+        min_value_lakh = st.number_input(
+            "Minimum traded value (BDT lakh)",
+            min_value=0.0,
+            max_value=10000.0,
+            value=0.0,
+            step=1.0,
+        )
+    with settings_col2:
+        freshness_days = st.slider(
+            "Maximum historical-data age (calendar days)",
+            1, 30, FRESHNESS_DAYS,
+        )
+        exclude_mutual_funds = st.checkbox(
+            "Exclude mutual funds (symbols ending MF)",
+            value=False,
+        )
+        refresh_feed_btn = st.button(
+            "Refresh DSE live feed",
+            type="primary",
+            use_container_width=True,
+        )
 
     if refresh_feed_btn:
         load_live_data.clear()
