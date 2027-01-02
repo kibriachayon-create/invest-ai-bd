@@ -101,7 +101,7 @@ with tabs[0]:
                 from stock_helpers import call_provider
                 mandate = intel.load_profile()
                 prompt = (
-                    "Review this Bangladesh DSE portfolio cautiously. Give each holding a HOLD / REVIEW / REDUCE / EXIT-FOR-FURTHER-RESEARCH assessment, "
+                    "Review this Bangladesh DSE portfolio cautiously. Give each holding an ADD-FOR-RESEARCH / HOLD / REVIEW / REDUCE / SELL-FOR-FURTHER-RESEARCH assessment, "
                     "but do not issue an automatic trade instruction. Explain concentration, unrealised performance, data gaps, "
                     "and what issuer disclosures or price evidence would change the view. Do not invent fundamentals, news, targets or catalysts. "
                     "If a price is missing, explicitly say so. Consider this investment mandate: "
