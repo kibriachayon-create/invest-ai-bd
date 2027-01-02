@@ -1,0 +1,170 @@
+"""Personal AI Investment & Economic Intelligence workspace."""
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pandas as pd
+import streamlit as st
+
+import db
+import intelligence_engine as intel
+from common import get_history, get_market_snapshot
+from navigation import render_page_header
+
+st.set_page_config(page_title="Personal Intelligence | INVEST-AI BD", page_icon="🧠", layout="wide")
+db.init_db()
+intel.init_intelligence_schema()
+render_page_header()
+
+st.title("Personal Investment Intelligence")
+st.caption("A private workspace for your investment mandate, evidence-led recommendations, Bangladesh macro observations and measurable learning.")
+
+profile = intel.load_profile()
+tabs = st.tabs(["My Investment Mandate", "Recommendation Journal", "Learning & Accuracy", "Economic Intelligence"])
+
+with tabs[0]:
+    st.subheader("Investment profile")
+    st.caption("These settings are stored in the app database and can be updated at any time.")
+    with st.form("investment_profile_form"):
+        c1, c2, c3 = st.columns(3)
+        capital = c1.number_input("Available Capital (BDT)", min_value=0.0, value=float(profile.get("capital_bdt", 50000)), step=5000.0)
+        risk = c2.selectbox("Risk Preference", ["Conservative", "Moderate", "Growth"], index=["Conservative", "Moderate", "Growth"].index(profile.get("risk_preference", "Moderate")) if profile.get("risk_preference", "Moderate") in ["Conservative", "Moderate", "Growth"] else 1)
+        max_risk = c3.number_input("Maximum Portfolio Risk Per Position (%)", min_value=0.1, max_value=10.0, value=float(profile.get("max_position_risk_pct", 1.0)), step=0.1)
+        short_horizon = st.selectbox("Short-Term Strategy Horizon", [5, 7, 10, 15, 20], index=[5,7,10,15,20].index(int(profile.get("short_horizon", 10))) if str(profile.get("short_horizon", "10")).isdigit() and int(profile.get("short_horizon", 10)) in [5,7,10,15,20] else 2, format_func=lambda x: f"{x} Trading Sessions")
+        long_horizon = st.selectbox("Long-Term Review Horizon", [60, 90, 120, 180, 250], index=[60,90,120,180,250].index(int(profile.get("long_horizon", 180))) if str(profile.get("long_horizon", "180")).isdigit() and int(profile.get("long_horizon", 180)) in [60,90,120,180,250] else 3, format_func=lambda x: f"{x} Trading Sessions")
+        objective = st.text_area("Investment Objective", value=profile.get("objective", "Balance risk-adjusted growth with capital protection."), max_chars=1000)
+        if st.form_submit_button("Save Investment Mandate", type="primary"):
+            intel.save_profile({"capital_bdt": capital, "risk_preference": risk, "max_position_risk_pct": max_risk, "short_horizon": short_horizon, "long_horizon": long_horizon, "objective": objective})
+            st.success("Investment mandate saved.")
+
+    st.markdown("#### Current portfolio context")
+    prices, _, _, feed_error = get_market_snapshot()
+    price_lookup = {}
+    if not prices.empty and "price_source" in prices:
+        trusted = prices[prices["price_source"].eq("Current trade feed")]
+        price_lookup = dict(zip(trusted["symbol"], trusted["ltp"]))
+    summary = db.portfolio_summary(price_lookup)
+    a, b, c = st.columns(3)
+    a.metric("Positions", summary.get("position_count", 0))
+    b.metric("Market Value (BDT)", f"{summary.get('total_market_value', 0):,.2f}")
+    c.metric("Unrealised P/L (BDT)", "—" if summary.get("total_unrealized_pl") is None else f"{summary['total_unrealized_pl']:,.2f}")
+    if feed_error:
+        st.warning(f"Market feed unavailable: {feed_error}")
+    if summary.get("rows"):
+        st.dataframe(pd.DataFrame(summary["rows"]), use_container_width=True, hide_index=True)
+    else:
+        st.info("No holdings have been recorded yet. Add transactions in Portfolio to enable portfolio-aware analysis.")
+
+with tabs[1]:
+    st.subheader("Record an investment view")
+    st.caption("Record the evidence, reference price and risk levels at the time of the decision. This creates an auditable prediction that can later be evaluated.")
+    with st.form("recommendation_form"):
+        c1, c2, c3 = st.columns(3)
+        symbol = c1.text_input("DSE Symbol", placeholder="e.g. SQURPHARMA").strip().upper()
+        strategy = c2.selectbox("Strategy", ["SHORT_TERM", "LONG_TERM"])
+        stance = c3.selectbox("Assessment", ["BUY", "HOLD", "WATCH", "AVOID", "REDUCE", "SELL"])
+        c4, c5, c6 = st.columns(3)
+        horizon = c4.number_input("Evaluation Horizon (Trading Sessions)", min_value=1, max_value=500, value=int(profile.get("short_horizon", 10)) if strategy == "SHORT_TERM" else int(profile.get("long_horizon", 180)))
+        reference_price = c5.number_input("Reference Price (BDT)", min_value=0.0, value=0.0, step=0.1, help="Use the verified market price at the time of the recommendation.")
+        confidence = c6.slider("Confidence (%)", 0, 100, 50)
+        c7, c8, c9, c10 = st.columns(4)
+        entry_low = c7.number_input("Entry Range Low", min_value=0.0, value=0.0, step=0.1)
+        entry_high = c8.number_input("Entry Range High", min_value=0.0, value=0.0, step=0.1)
+        target = c9.number_input("Target Price", min_value=0.0, value=0.0, step=0.1)
+        invalidation = c10.number_input("Invalidation / Risk Price", min_value=0.0, value=0.0, step=0.1)
+        thesis = st.text_area("Thesis & Supporting Evidence", max_chars=4000)
+        risks = st.text_area("Key Risks / Missing Information", max_chars=4000)
+        model_name = st.text_input("Model / Analyst", value="Manual / Rule-based")
+        data_asof = st.text_input("Market Data As-Of (YYYY-MM-DD)", value=date.today().isoformat())
+        submitted = st.form_submit_button("Save Recommendation", type="primary")
+        if submitted:
+            if not symbol:
+                st.error("Enter a valid DSE symbol.")
+            elif reference_price <= 0:
+                st.error("A verified reference price is required to measure future performance.")
+            elif entry_high and entry_low and entry_high < entry_low:
+                st.error("Entry range high must be greater than or equal to entry range low.")
+            else:
+                try:
+                    rid = intel.record_recommendation({
+                        "symbol": symbol, "strategy": strategy, "stance": stance,
+                        "horizon_sessions": horizon, "reference_price": reference_price,
+                        "entry_low": entry_low or None, "entry_high": entry_high or None,
+                        "target_price": target or None, "invalidation_price": invalidation or None,
+                        "confidence": confidence, "thesis": thesis, "risks": risks,
+                        "model_name": model_name, "data_asof": data_asof,
+                    })
+                    st.success(f"Recommendation saved to the journal (ID {rid}).")
+                except Exception as exc:
+                    st.error(f"Could not save recommendation: {type(exc).__name__}: {exc}")
+
+    records = intel.list_recommendations()
+    st.markdown("#### Recommendation history")
+    if records:
+        display = [{k: r.get(k) for k in ["id","created_at","symbol","strategy","stance","horizon_sessions","reference_price","target_price","invalidation_price","confidence","model_name","status"]} for r in records]
+        st.dataframe(pd.DataFrame(display), use_container_width=True, hide_index=True)
+    else:
+        st.info("No recommendations recorded yet.")
+
+with tabs[2]:
+    st.subheader("Historical learning and model scorecard")
+    st.caption("The evaluator uses trading-session observations, not calendar-day approximations. Incomplete horizons remain pending. Past results do not guarantee future performance.")
+    records = intel.list_recommendations()
+    if st.button("Evaluate Due Recommendations", type="primary", disabled=not records):
+        done, pending, errors = 0, 0, []
+        progress = st.progress(0)
+        for idx, rec in enumerate(records):
+            try:
+                hist, err = get_history(rec["symbol"], days=900)
+                if err:
+                    pending += 1
+                else:
+                    result = intel.evaluate_recommendation(rec, hist)
+                    if result.get("status") == "EVALUATED":
+                        intel.persist_outcome(rec["id"], rec["horizon_sessions"], result)
+                        done += 1
+                    else:
+                        pending += 1
+            except Exception as exc:
+                errors.append(f"{rec['symbol']}: {type(exc).__name__}")
+            progress.progress((idx + 1) / max(1, len(records)))
+        st.success(f"Evaluation complete: {done} evaluated, {pending} pending.")
+        if errors:
+            st.warning("Some symbols could not be evaluated: " + "; ".join(errors[:10]))
+    outcomes = intel.outcome_summary()
+    if outcomes:
+        frame = pd.DataFrame(outcomes)
+        frame["win_rate_pct"] = (frame["positive_count"] / frame["evaluated"] * 100).round(1)
+        frame = frame.rename(columns={"strategy":"Strategy","model_name":"Model","horizon_sessions":"Horizon (Sessions)","evaluated":"Evaluated","avg_return":"Average Return (%)","win_rate_pct":"Positive Return Rate (%)"})
+        st.dataframe(frame, use_container_width=True, hide_index=True)
+        st.caption("Scorecard currently measures forward price return and positive-return frequency. It does not yet measure risk-adjusted alpha, benchmark-relative performance or calibration.")
+    else:
+        st.info("No completed forward horizons yet. Save recommendations and evaluate them after sufficient DSE trading sessions.")
+
+with tabs[3]:
+    st.subheader("Bangladesh economic intelligence")
+    st.caption("Add source-stamped observations from Bangladesh Bank, BBS, Bangladesh Export Promotion Bureau or other authoritative sources. This workspace does not present manually entered values as live feeds.")
+    with st.form("economic_observation_form"):
+        c1, c2, c3 = st.columns(3)
+        indicator = c1.selectbox("Indicator", ["Policy Rate","Inflation","USD/BDT Exchange Rate","Foreign Exchange Reserves","Remittance","Export Earnings","Import Payments","GDP Growth","Other"])
+        value = c2.text_input("Reported Value", placeholder="e.g. 9.75")
+        unit = c3.text_input("Unit", placeholder="% / BDT / USD billion")
+        c4, c5 = st.columns(2)
+        period = c4.text_input("Reference Period", placeholder="e.g. Dec 2026")
+        observed = c5.date_input("Publication / Observation Date", value=date.today())
+        source = st.text_input("Source Organisation", placeholder="e.g. Bangladesh Bank / BBS")
+        source_url = st.text_input("Source URL (optional)")
+        notes = st.text_area("Notes and DSE relevance", max_chars=2000)
+        if st.form_submit_button("Save Economic Observation"):
+            try:
+                intel.save_economic_observation({"indicator":indicator,"value":value,"unit":unit,"period":period,"source":source,"source_url":source_url,"observed_on":observed.isoformat(),"notes":notes})
+                st.success("Source-stamped economic observation saved.")
+            except Exception as exc:
+                st.error(str(exc))
+    observations = intel.list_economic_observations()
+    if observations:
+        st.markdown("#### Observation timeline")
+        st.dataframe(pd.DataFrame(observations), use_container_width=True, hide_index=True)
+    else:
+        st.info("No economic observations saved. Add verified data with its source and reference period before using it in investment analysis.")
