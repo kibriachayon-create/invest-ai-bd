@@ -300,7 +300,11 @@ def outcome_summary() -> list[dict]:
             AVG(o.max_drawdown_pct) AS avg_max_drawdown,
             AVG(o.annualized_volatility_pct) AS avg_annualized_volatility,
             AVG(o.sharpe_ratio) AS avg_sharpe_ratio,
-            SUM(CASE WHEN o.return_pct > 0 THEN 1 ELSE 0 END) AS positive_count
+            SUM(CASE WHEN o.return_pct > 0 THEN 1 ELSE 0 END) AS positive_count,
+            SUM(CASE WHEN r.stance IN ('BUY','HOLD','SELL','REDUCE','AVOID') THEN 1 ELSE 0 END) AS scored_count,
+            SUM(CASE WHEN (r.stance IN ('BUY','HOLD') AND o.return_pct > 0)
+                       OR (r.stance IN ('SELL','REDUCE','AVOID') AND o.return_pct < 0)
+                     THEN 1 ELSE 0 END) AS correct_count
             FROM recommendation_outcomes o JOIN recommendation_ledger r
             ON r.id=o.recommendation_id
             GROUP BY r.strategy,r.model_name,o.horizon_sessions
