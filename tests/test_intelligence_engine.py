@@ -76,6 +76,8 @@ class RecommendationEvaluationTests(unittest.TestCase):
                 })
                 summary = intel.outcome_summary()
                 self.assertEqual(summary[0]["evaluated"], 1)
+                self.assertEqual(summary[0]["scored_count"], 1)
+                self.assertEqual(summary[0]["correct_count"], 1)
                 self.assertAlmostEqual(summary[0]["avg_excess_return"], 3)
         finally:
             db.DB_PATH = original_path
