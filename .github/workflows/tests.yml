@@ -13,5 +13,5 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install --upgrade pip pandas numpy
-      - run: python -m py_compile common.py advisor_engine.py combined_scoring.py scan_store.py investment_scan.py ai_explanations.py ownership.py risk.py stock_helpers.py db.py pages/10_AI_Accuracy.py pages/11_Financial_Advisor.py pages/12_Market_Intelligence.py pages/13_Top_10_Investment_Picks.py
+      - run: python -m py_compile app.py navigation.py common.py advisor_engine.py combined_scoring.py scan_store.py investment_scan.py ai_explanations.py ownership.py risk.py stock_helpers.py db.py pages/04_Watchlist.py pages/05_Portfolio.py pages/10_AI_Accuracy.py pages/11_Financial_Advisor.py pages/12_Market_Intelligence.py pages/13_Top_10_Investment_Picks.py pages/Live_Market.py
       - run: python -m unittest discover -s tests -v
