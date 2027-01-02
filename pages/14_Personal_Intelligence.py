@@ -276,6 +276,96 @@ with tabs[4]:
         st.markdown(st.session_state["personal_intelligence_answer"])
         st.caption("Provider: Groq · openai/gpt-oss-120b. Verify material facts against DSE issuer disclosures and official Bangladesh Bank/BBS publications.")
 
+    st.divider()
+    st.subheader("Five-model independent review")
+    st.caption("Runs only providers for which you have supplied API keys. Provider errors and missing keys are shown honestly; no synthetic answers are substituted.")
+    if st.button("Run AI Model Comparison", type="primary", disabled=not question.strip()):
+        import os
+        from stock_helpers import call_provider
+        provider_specs = [
+            ("ChatGPT", "openai", "OPENAI_API_KEY", "gpt-4o-mini", "OPENAI_MODEL"),
+            ("Claude", "anthropic", "ANTHROPIC_API_KEY", "claude-3-5-haiku-latest", "ANTHROPIC_MODEL"),
+            ("Grok", "xai", "XAI_API_KEY", "grok-3-mini", "XAI_MODEL"),
+            ("DeepSeek", "deepseek", "DEEPSEEK_API_KEY", "deepseek-chat", "DEEPSEEK_MODEL"),
+            ("Gemini", "gemini", "GEMINI_API_KEY", "gemini-2.5-flash", "GEMINI_MODEL"),
+        ]
+        macro_rows = intel.list_economic_observations(limit=20)
+        prices, market_status, _, feed_error = get_market_snapshot()
+        trusted_lookup = {}
+        if not prices.empty and "price_source" in prices:
+            trusted = prices[prices["price_source"].eq("Current trade feed")]
+            trusted_lookup = dict(zip(trusted["symbol"], trusted["ltp"]))
+        from ai_context import enrich_prompt
+        context = enrich_prompt(question, trusted_lookup)
+        compare_prompt = (
+            "You are an independent Bangladesh DSE investment research analyst. Use only supplied context. "
+            "Separate verified facts, assumptions and unknowns. Explain short-term and long-term perspectives, "
+            "buy/hold/watch/avoid factors, valuation or risk only where evidence exists. Never invent live data, "
+            "news, company disclosures, catalysts, entry levels or targets. If evidence is insufficient, say so. "
+            "Do not guarantee returns or present this as a trade instruction.\n\n"
+            + context + "\n\nMarket status: " + str(market_status)
+            + "\nMarket feed issue: " + str(feed_error)
+            + "\nSource-stamped macro observations: " + json.dumps(macro_rows, ensure_ascii=False, default=str)
+        )
+        results = {}
+        progress = st.progress(0)
+        for idx, (label, provider, key_name, default_model, model_name_key) in enumerate(provider_specs):
+            try:
+                api_key = str(st.secrets.get(key_name, "") or "").strip()
+            except Exception:
+                api_key = ""
+            api_key = api_key or os.getenv(key_name, "").strip()
+            try:
+                model = str(st.secrets.get(model_name_key, default_model) or default_model).strip()
+            except Exception:
+                model = os.getenv(model_name_key, default_model).strip()
+            if not api_key:
+                results[label] = {"status": "NOT CONFIGURED", "text": "API key not configured."}
+            else:
+                try:
+                    answer = call_provider(provider, api_key, model, compare_prompt, timeout=75)
+                    results[label] = {"status": "SUCCESS", "model": model, "text": answer}
+                except Exception as exc:
+                    results[label] = {"status": "FAILED", "model": model,
+                                      "text": f"{type(exc).__name__}: {exc}"}
+            progress.progress((idx + 1) / len(provider_specs))
+        progress.empty()
+        st.session_state["personal_intelligence_model_comparison"] = results
+        # ChatGPT provides the requested synthesis only when its own provider call succeeded.
+        openai_result = results.get("ChatGPT", {})
+        if openai_result.get("status") == "SUCCESS":
+            try:
+                key = str(st.secrets.get("OPENAI_API_KEY", "") or "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
+                model = str(st.secrets.get("OPENAI_MODEL", "gpt-4o-mini") or "gpt-4o-mini").strip()
+                synthesis_prompt = (
+                    "You are the final synthesis analyst. Compare these independent model responses. "
+                    "Identify consensus, disagreement, unsupported claims and data gaps. Give a cautious final research verdict "
+                    "for short and long horizons. Do not fabricate missing evidence or convert consensus into a guaranteed trade signal.\n\n"
+                    + json.dumps(results, ensure_ascii=False)
+                )
+                results["ChatGPT Final Verdict"] = {
+                    "status": "SUCCESS",
+                    "text": call_provider("openai", key, model, synthesis_prompt, timeout=75),
+                    "model": model,
+                }
+                st.session_state["personal_intelligence_model_comparison"] = results
+            except Exception as exc:
+                results["ChatGPT Final Verdict"] = {"status": "FAILED", "text": f"{type(exc).__name__}: {exc}"}
+                st.session_state["personal_intelligence_model_comparison"] = results
+        else:
+            results["ChatGPT Final Verdict"] = {
+                "status": "NOT AVAILABLE",
+                "text": "Configure OPENAI_API_KEY and obtain a successful ChatGPT response to enable the final synthesis.",
+            }
+            st.session_state["personal_intelligence_model_comparison"] = results
+    model_results = st.session_state.get("personal_intelligence_model_comparison", {})
+    if model_results:
+        for label, result in model_results.items():
+            with st.expander(f"{label} — {result.get('status', 'UNKNOWN')}", expanded=(label == "ChatGPT Final Verdict")):
+                if result.get("model"):
+                    st.caption(f"Model: {result['model']}")
+                st.markdown(result.get("text", ""))
+
 
 with tabs[5]:
     st.subheader("Multi-stock research comparison")
