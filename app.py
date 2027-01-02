@@ -29,13 +29,30 @@ render_dashboard_navigation()
 
 APP_VERSION = "4.9.0"
 HISTORY_DAYS = 550
-FRESHNESS_DAYS = 10
+FRESHNESS_DAYS = 5
 
 FNS, BD_ERR = bd_functions()
 
 
 def now_dhaka():
     return datetime.now(DHAKA)
+
+
+def extract_provider_market_date(market_info):
+    """Return a date only when BDShare explicitly supplies a market-date field."""
+    frame = normalize_columns(as_frame(market_info))
+    if frame.empty:
+        return None
+    date_fields = (
+        "market_date", "trading_date", "trade_date",
+        "last_trade_date", "date",
+    )
+    for field in date_fields:
+        if field in frame.columns:
+            parsed = pd.to_datetime(frame[field], errors="coerce", dayfirst=True).dropna()
+            if not parsed.empty:
+                return parsed.max().date().isoformat()
+    return None
 
 
 def _read_app_secret(name, default=""):
@@ -734,15 +751,34 @@ selected_symbols = candidates["symbol"].dropna().drop_duplicates().tolist()
 st.subheader("Market Intelligence")
 
 m1, m2, m3, m4, m5 = st.columns(5)
-m1.metric("Market status", market_status)
+m1.metric("Provider market status", market_status or "Unavailable")
 m2.metric("Listed instruments", f"{len(prices):,}")
 m3.metric("Current-feed eligible", f"{len(current_feed_prices):,}")
-m4.metric("Fallback excluded", f"{len(fallback_prices):,}")
+m4.metric("Fallback / unverified", f"{len(fallback_prices):,}")
 m5.metric("Analysis universe", f"{len(selected_symbols):,}")
 
+provider_market_date = extract_provider_market_date(market_info)
+feed_retrieved_at = now_dhaka()
+market_date_label = provider_market_date or "Not supplied by provider"
+st.caption(
+    f"Provider-reported market date: {market_date_label} · "
+    f"Feed retrieved: {feed_retrieved_at.strftime('%d %b %Y, %I:%M:%S %p')} Dhaka time. "
+    "Retrieval time is not represented as the exchange trading date."
+)
+
+with st.expander("Live feed diagnostics", expanded=False):
+    st.write({
+        "Current trade feed rows": feed_diag.get("main_rows", 0),
+        "Fallback feed rows": feed_diag.get("backup_rows", 0),
+        "Current feed error": feed_diag.get("main") or "None",
+        "Fallback feed error": feed_diag.get("backup") or "None",
+        "Market status error": feed_diag.get("status") or "None",
+        "Market information error": feed_diag.get("market") or "None",
+    })
+
 st.info(
-    "DSE alignment: uses BDShare current-trade feed for consistency. "
-    "Live diagnostics are kept inside the sidebar/expander, not on the main workspace."
+    "Only positive prices from the current trade feed enter technical rankings. "
+    "Fallback prices remain separately labelled and are not treated as verified trading prices."
 )
 
 
@@ -815,8 +851,18 @@ if st.session_state["watchlist_results_cache"] is None:
 
 st.caption(
     "Full-universe technical analysis is NOT executed automatically on page load. "
-    "It displays the last saved ranking until you click Analyze."
+    "It displays the last saved ranking until you click Analyze. "
+    f"Historical freshness limit: {FRESHNESS_DAYS} calendar days by default."
 )
+
+saved_diag = st.session_state.get("ranking_diagnostics")
+if saved_diag:
+    st.caption(
+        "Last scan data quality · "
+        + " · ".join(f"{k.replace('_', ' ').title()}: {v:,}" for k, v in saved_diag.items())
+    )
+    latest_valid_date = st.session_state.get("latest_valid_history_date")
+    st.caption(f"Latest validated history date in last scan: {latest_valid_date or 'Unavailable'}")
 
 run_ranking_btn = st.button(
     "Run Full Universe Technical Analysis (All Companies)",
@@ -829,34 +875,72 @@ start_date = end_date - timedelta(days=HISTORY_DAYS)
 
 if run_ranking_btn:
     st.session_state["ranking_cache"] = None
+    history_diag = {
+        "attempted": 0,
+        "valid": 0,
+        "provider_error": 0,
+        "empty_or_invalid_history": 0,
+        "insufficient_history": 0,
+        "future_dated": 0,
+        "stale": 0,
+        "no_technical_score": 0,
+    }
+    latest_valid_history_date = None
     with st.spinner(f"Analyzing all {len(selected_symbols)} symbols..."):
         ranking_results = []
         progress = st.progress(0)
         status_text = st.empty()
 
         for i, symbol in enumerate(selected_symbols):
+            history_diag["attempted"] += 1
             status_text.write(f"Analyzing {symbol} ({i + 1}/{len(selected_symbols)})")
 
             raw_history, history_error = load_history(
                 symbol, start_date.isoformat(), end_date.isoformat()
             )
-            if history_error or raw_history.empty or len(raw_history) < 20:
+            if history_error:
+                history_diag["provider_error"] += 1
+                progress.progress((i + 1) / max(len(selected_symbols), 1))
+                continue
+            if raw_history is None or raw_history.empty or not {"date", "close"}.issubset(raw_history.columns):
+                history_diag["empty_or_invalid_history"] += 1
                 progress.progress((i + 1) / max(len(selected_symbols), 1))
                 continue
 
-            latest_date = raw_history["date"].max()
+            raw_history = raw_history.copy()
+            raw_history["date"] = pd.to_datetime(raw_history["date"], errors="coerce")
+            raw_history["close"] = to_number(raw_history["close"])
+            raw_history = raw_history.dropna(subset=["date", "close"])
+            raw_history = raw_history[raw_history["close"].gt(0)].sort_values("date")
+            if raw_history.empty:
+                history_diag["empty_or_invalid_history"] += 1
+                progress.progress((i + 1) / max(len(selected_symbols), 1))
+                continue
+            if len(raw_history) < 20:
+                history_diag["insufficient_history"] += 1
+                progress.progress((i + 1) / max(len(selected_symbols), 1))
+                continue
+
+            latest_date = raw_history["date"].max().normalize()
             today_ts = pd.Timestamp(now_dhaka().date())
             if latest_date > today_ts:
+                history_diag["future_dated"] += 1
                 progress.progress((i + 1) / max(len(selected_symbols), 1))
                 continue
             age_days = (today_ts - latest_date).days
             if age_days > freshness_days:
+                history_diag["stale"] += 1
                 progress.progress((i + 1) / max(len(selected_symbols), 1))
                 continue
+
+            history_diag["valid"] += 1
+            if latest_valid_history_date is None or latest_date > latest_valid_history_date:
+                latest_valid_history_date = latest_date
 
             technical = calculate_technical_indicators(raw_history)
             result = score_stock(technical)
             if result is None:
+                history_diag["no_technical_score"] += 1
                 progress.progress((i + 1) / max(len(selected_symbols), 1))
                 continue
 
@@ -883,6 +967,11 @@ if run_ranking_btn:
 
         progress.empty()
         status_text.empty()
+        st.session_state["ranking_diagnostics"] = history_diag
+        st.session_state["latest_valid_history_date"] = (
+            latest_valid_history_date.date().isoformat()
+            if latest_valid_history_date is not None else None
+        )
 
         if ranking_results:
             ranking = pd.DataFrame(ranking_results)
