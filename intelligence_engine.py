@@ -186,7 +186,8 @@ def evaluate_recommendation(recommendation: dict, history, horizon_sessions: int
         start_idx = next(i for i, (d, _) in enumerate(rows) if d >= created)
     except StopIteration:
         return {"status": "PENDING", "reason": "No price observation on/after recommendation date."}
-    horizon = int(horizon_sessions if horizon_sessions is not None else recommendation.get("horizon_sessions") or 0)\n    target_idx = start_idx + horizon
+    horizon = int(horizon_sessions if horizon_sessions is not None else recommendation.get("horizon_sessions") or 0)
+    target_idx = start_idx + horizon
     if target_idx >= len(rows):
         return {"status": "PENDING", "reason": "Forward trading-session horizon is not complete."}
     entry = recommendation.get("reference_price") or rows[start_idx][1]
