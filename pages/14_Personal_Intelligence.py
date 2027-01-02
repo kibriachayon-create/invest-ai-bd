@@ -149,7 +149,7 @@ with tabs[1]:
 
 with tabs[2]:
     st.subheader("Historical learning and model scorecard")
-    st.caption("The evaluator uses trading-session observations, not calendar-day approximations. Incomplete horizons remain pending. Past results do not guarantee future performance.")
+    st.caption("The evaluator uses trading-session observations, not calendar-day approximations. Incomplete horizons remain pending. Past results do not guarantee future performance. Sharpe-style figures are sample-based estimates, not audited portfolio statistics.")
     records = intel.list_recommendations()
     if st.button("Evaluate Due Recommendations", type="primary", disabled=not records):
         done, pending, errors = 0, 0, []
@@ -321,7 +321,7 @@ with tabs[4]:
 
     st.divider()
     st.subheader("Five-model independent review")
-    st.caption("Runs only providers for which you have supplied API keys. Provider errors and missing keys are shown honestly; no synthetic answers are substituted.")
+    st.caption("Runs only providers for which you have supplied API keys. Provider errors and missing keys are shown honestly; no synthetic answers are substituted. Third-party API usage may incur charges under your provider account.")
     if st.button("Run AI Model Comparison", type="primary", disabled=not question.strip()):
         import os
         from stock_helpers import call_provider
