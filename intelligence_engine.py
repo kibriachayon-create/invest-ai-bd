@@ -125,8 +125,9 @@ def record_recommendation(item: dict) -> int | None:
         raise ValueError("Unsupported recommendation stance.")
     horizon = max(1, int(item.get("horizon_sessions", 10)))
     evidence = item.get("evidence", [])
+    created_at = datetime.utcnow().isoformat(timespec="microseconds")
     params = (
-        symbol, strategy, stance, horizon, item.get("reference_price"),
+        created_at, symbol, strategy, stance, horizon, item.get("reference_price"),
         item.get("entry_low"), item.get("entry_high"), item.get("target_price"),
         item.get("invalidation_price"), item.get("confidence"),
         str(item.get("thesis", ""))[:4000], str(item.get("risks", ""))[:4000],
@@ -136,9 +137,9 @@ def record_recommendation(item: dict) -> int | None:
     )
     with db.get_conn() as conn:
         sql = """INSERT INTO recommendation_ledger
-          (symbol,strategy,stance,horizon_sessions,reference_price,entry_low,entry_high,
+          (created_at,symbol,strategy,stance,horizon_sessions,reference_price,entry_low,entry_high,
            target_price,invalidation_price,confidence,thesis,risks,evidence_json,model_name,data_asof)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
         if db.IS_POSTGRES:
             row = conn.execute(sql + " RETURNING id", params).fetchone()
             return row["id"] if row else None
