@@ -71,6 +71,7 @@ class RecommendationEvaluationTests(unittest.TestCase):
                     "symbol": "SQURPHARMA", "strategy": "SHORT_TERM", "stance": "BUY",
                     "horizon_sessions": 10, "reference_price": 100,
                     "model_name": "Unit Test Model", "thesis": "Test evidence",
+                    "evidence": [{"Technical Score": 82, "Fundamental Score": 75, "RSI": 55, "Volume Ratio": 1.5}],
                 })
                 self.assertIsNotNone(recommendation_id)
                 self.assertEqual(len(intel.list_recommendations()), 1)
@@ -86,6 +87,8 @@ class RecommendationEvaluationTests(unittest.TestCase):
                 self.assertEqual(summary[0]["scored_count"], 1)
                 self.assertEqual(summary[0]["correct_count"], 1)
                 self.assertAlmostEqual(summary[0]["avg_excess_return"], 3)
+                patterns = intel.historical_pattern_insights()
+                self.assertTrue(any(p["feature"] == "Technical Score" and p["bucket"] == "High (≥80)" for p in patterns))
         finally:
             db.DB_PATH = original_path
 
