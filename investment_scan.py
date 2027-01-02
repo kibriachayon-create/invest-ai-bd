@@ -1,6 +1,8 @@
 """Sequential, resumable DSE scan orchestration."""
 from __future__ import annotations
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import pandas as pd
 from common import bd_functions, get_market_snapshot, get_history
 from combined_scoring import extract_fundamentals, calculate_candidate, rank_candidates
@@ -121,11 +123,26 @@ def run_full_scan(progress=None,status=None,min_fundamental_coverage=70,
         if row["symbol"] not in ranked_symbols:
             exclusions.append({"symbol":row["symbol"],"status":"excluded",
                                "reason":"; ".join(row.get("exclusion_reasons",[])) or "Not eligible"})
+    market_dates = [
+        pd.to_datetime(row.get("history_date"), errors="coerce")
+        for row in rows
+        if row.get("history_date")
+    ]
+    valid_market_dates = [value for value in market_dates if not pd.isna(value)]
+    latest_market_date = max(valid_market_dates).date() if valid_market_dates else None
+    dhaka_now = datetime.now(ZoneInfo("Asia/Dhaka"))
+    market_data_age_days = (
+        max(0, (dhaka_now.date() - latest_market_date).days)
+        if latest_market_date else None
+    )
     counts={"discovered":len(universe),"attempted":len(universe),
             "history_and_fundamental_processed":len(rows),"eligible":len(ranked),
             "excluded":len(universe)-len(ranked),"provider_failures":failures,
             "universe_source":"current trading-code list ∪ current price feed",
-            "market_status":str(market_status)}
+            "market_status":str(market_status),
+            "recommendation_at":dhaka_now.isoformat(),
+            "latest_market_data_date":latest_market_date.isoformat() if latest_market_date else None,
+            "market_data_age_days":market_data_age_days}
     by_symbol={r["symbol"]:r for r in rows}
     for rank,row in enumerate(ranked.to_dict("records") if not ranked.empty else [],1):
         by_symbol[row["symbol"]]["rank"]=rank
