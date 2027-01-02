@@ -235,6 +235,14 @@ with tabs[2]:
         })
         st.dataframe(frame, use_container_width=True, hide_index=True)
         st.caption("Metrics include average stock return, DSEX return where available, excess return, maximum drawdown, annualised volatility and a Sharpe-style proxy. Results are descriptive; they are not calibrated forecasts.")
+        st.markdown("#### Historical market-pattern learning")
+        patterns = intel.historical_pattern_insights()
+        if patterns:
+            pattern_frame = pd.DataFrame(patterns)
+            st.dataframe(pattern_frame, use_container_width=True, hide_index=True)
+            st.caption("Descriptive historical associations from your own recorded recommendations and stored evidence. Small samples, selection bias and changing market regimes can make these patterns unreliable.")
+        else:
+            st.info("Pattern insights will appear after saved recommendations with technical/fundamental evidence have completed forward evaluation.")
     else:
         st.info("No completed forward horizons yet. Save recommendations and evaluate them after sufficient DSE trading sessions.")
 
@@ -358,6 +366,7 @@ with tabs[4]:
                 portfolio_context = enrich_prompt(question, lookup)
                 mandate_context = json.dumps(intel.load_profile(), ensure_ascii=False)
                 trading_history_context = json.dumps(intel.personal_trading_summary(), ensure_ascii=False, default=str)
+                pattern_context = json.dumps(intel.historical_pattern_insights(), ensure_ascii=False, default=str)
                 macro_rows = intel.list_economic_observations(limit=20)
                 macro_context = json.dumps(macro_rows, ensure_ascii=False, default=str)
                 official_macro_context = json.dumps(build_official_macro_context(), ensure_ascii=False, default=str)
@@ -370,6 +379,8 @@ with tabs[4]:
                     "and never promise returns. This is decision support, not a personalised regulated financial service.\n\n"
                     + portfolio_context + "\n\nSaved investment mandate: " + mandate_context
                     + "\n\nPersonal trading history and realised outcomes: " + trading_history_context
+            + "\n\nHistorical evidence-pattern summaries (descriptive, sample-limited): " + pattern_context
+                    + "\n\nHistorical evidence-pattern summaries (descriptive, sample-limited): " + pattern_context
                     + "\n\nMarket status: " + str(market_status)
                     + "\nMarket feed error: " + str(feed_error)
                     + "\nSource-stamped economic observations (may be manually entered): " + macro_context
@@ -410,6 +421,7 @@ with tabs[4]:
         context = enrich_prompt(question, trusted_lookup)
         mandate_context = json.dumps(intel.load_profile(), ensure_ascii=False)
         trading_history_context = json.dumps(intel.personal_trading_summary(), ensure_ascii=False, default=str)
+        pattern_context = json.dumps(intel.historical_pattern_insights(), ensure_ascii=False, default=str)
         compare_prompt = (
             "You are an independent Bangladesh DSE investment research analyst. Use only supplied context. "
             "Separate verified facts, assumptions and unknowns. Explain short-term and long-term perspectives, "
@@ -581,6 +593,7 @@ with tabs[5]:
                     "This is a research ranking, not an instruction to trade.\n\n"
                     + "\n\nSaved investment mandate: " + json.dumps(intel.load_profile(), ensure_ascii=False)
                     + "\n\nPersonal trading history: " + json.dumps(intel.personal_trading_summary(), ensure_ascii=False, default=str)
+                    + "\n\nHistorical evidence-pattern summaries: " + json.dumps(intel.historical_pattern_insights(), ensure_ascii=False, default=str)
                     + "\n\n" + frame.to_json(orient="records", force_ascii=False)
                 )
                 results, prediction_rows = {}, []
