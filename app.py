@@ -55,6 +55,17 @@ def extract_provider_market_date(market_info):
     return None
 
 
+def filter_fresh_history_rows(frame, date_column, max_age_days):
+    """Exclude saved research rows without a valid, non-future, fresh history date."""
+    if frame is None or frame.empty or date_column not in frame.columns:
+        return pd.DataFrame(), len(frame) if isinstance(frame, pd.DataFrame) else 0
+    dates = pd.to_datetime(frame[date_column], errors="coerce", dayfirst=True)
+    today = pd.Timestamp(now_dhaka().date())
+    age = (today - dates.dt.normalize()).dt.days
+    valid = dates.notna() & dates.le(today) & age.between(0, max_age_days)
+    return frame.loc[valid].copy(), int((~valid).sum())
+
+
 def _read_app_secret(name, default=""):
     try:
         return st.secrets.get(name, default) or default
@@ -827,12 +838,16 @@ if st.session_state["ranking_cache"] is None:
                 "history_rows": "History Rows",
             }
         )
+        persisted_df, stale_saved_count = filter_fresh_history_rows(
+            persisted_df, "latest_date", FRESHNESS_DAYS
+        )
+        st.session_state["stale_saved_ranking_count"] = stale_saved_count
         st.session_state["ranking_cache"] = persisted_df
 
 if st.session_state["watchlist_results_cache"] is None:
     w_persisted = db.list_watchlist_rankings()
     if w_persisted:
-        st.session_state["watchlist_results_cache"] = pd.DataFrame(w_persisted).rename(
+        watch_saved_df = pd.DataFrame(w_persisted).rename(
             columns={
                 "symbol": "Symbol",
                 "company": "Company",
@@ -859,12 +874,20 @@ if st.session_state["watchlist_results_cache"] is None:
                 "history_rows": "History Rows",
             }
         )
+        watch_saved_df, stale_watch_count = filter_fresh_history_rows(
+            watch_saved_df, "Latest Date", FRESHNESS_DAYS
+        )
+        st.session_state["stale_saved_watchlist_count"] = stale_watch_count
+        st.session_state["watchlist_results_cache"] = watch_saved_df
 
 st.caption(
     "Full-universe technical analysis is NOT executed automatically on page load. "
-    "It displays the last saved ranking until you click Analyze. "
+    "It displays only saved rows with a valid history date within the freshness limit. "
     f"Historical freshness limit: {FRESHNESS_DAYS} calendar days by default."
 )
+stale_saved_count = st.session_state.get("stale_saved_ranking_count", 0)
+if stale_saved_count:
+    st.warning(f"{stale_saved_count:,} saved ranking rows were hidden because their history date was missing, future-dated or older than {FRESHNESS_DAYS} days.")
 
 saved_diag = st.session_state.get("ranking_diagnostics")
 if saved_diag:
