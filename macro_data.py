@@ -37,8 +37,11 @@ SOURCES = {
 
 def parse_html_tables(html: str) -> list[pd.DataFrame]:
     """Parse non-empty HTML tables and flatten multi-row headers for display."""
+    html_text = str(html)
+    if "<table" not in html_text.lower():
+        return []
     try:
-        tables = pd.read_html(StringIO(str(html)))
+        tables = pd.read_html(StringIO(html_text), flavor="lxml")
     except ValueError:
         return []
     output = []
