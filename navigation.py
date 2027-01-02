@@ -122,6 +122,7 @@ def render_page_header():
     primary_links = [
         ("app.py", "Dashboard", "🏠"),
         ("pages/05_Portfolio.py", "Portfolio", "💼"),
+        ("pages/04_Watchlist.py", "Watchlist", "⭐"),
         ("pages/13_Top_10_Investment_Picks.py", "Top 10 Picks", "🏆"),
         ("pages/1_Stock_Research.py", "Stock Research", "🔎"),
     ]
