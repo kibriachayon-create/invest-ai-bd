@@ -1,6 +1,10 @@
 """Unit tests for deterministic recommendation evaluation."""
+import os
+import tempfile
 import unittest
 
+import db
+import intelligence_engine as intel
 from intelligence_engine import evaluate_recommendation, economic_sector_implications, extract_structured_predictions
 
 
@@ -47,6 +51,34 @@ class RecommendationEvaluationTests(unittest.TestCase):
         self.assertAlmostEqual(result["excess_return_pct"], -4.0)
         self.assertLess(result["max_drawdown_pct"], 0)
         self.assertIsNotNone(result["annualized_volatility_pct"])
+
+    def test_sqlite_profile_recommendation_and_outcome_roundtrip(self):
+        original_path = db.DB_PATH
+        try:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                db.DB_PATH = os.path.join(temp_dir, "test_invest.db")
+                intel.init_intelligence_schema()
+                intel.save_profile({"capital_bdt": 50000, "risk_preference": "Moderate"})
+                self.assertEqual(intel.load_profile()["capital_bdt"], "50000")
+                recommendation_id = intel.record_recommendation({
+                    "symbol": "SQURPHARMA", "strategy": "SHORT_TERM", "stance": "BUY",
+                    "horizon_sessions": 10, "reference_price": 100,
+                    "model_name": "Unit Test Model", "thesis": "Test evidence",
+                })
+                self.assertIsNotNone(recommendation_id)
+                self.assertEqual(len(intel.list_recommendations()), 1)
+                intel.persist_outcome(recommendation_id, 5, {
+                    "status": "EVALUATED", "evaluated_on": "2027-01-10",
+                    "entry_price": 100, "exit_price": 105, "return_pct": 5,
+                    "benchmark_return_pct": 2, "excess_return_pct": 3,
+                    "max_drawdown_pct": -1, "annualized_volatility_pct": 20,
+                    "sharpe_ratio": 1.2, "outcome": "POSITIVE",
+                })
+                summary = intel.outcome_summary()
+                self.assertEqual(summary[0]["evaluated"], 1)
+                self.assertAlmostEqual(summary[0]["avg_excess_return"], 3)
+        finally:
+            db.DB_PATH = original_path
 
     def test_prediction_parser_rejects_unrequested_symbols(self):
         payload = '{"predictions":[{"symbol":"SQURPHARMA","rank":1,"stance":"BUY","reason":"trend"},{"symbol":"FAKE","rank":2,"stance":"BUY"}]}'
