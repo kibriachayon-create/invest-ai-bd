@@ -312,11 +312,11 @@ with tabs[4]:
         import os
         from stock_helpers import call_provider
         provider_specs = [
-            ("ChatGPT", "openai", "OPENAI_API_KEY", "gpt-4o-mini", "OPENAI_MODEL"),
-            ("Claude", "anthropic", "ANTHROPIC_API_KEY", "claude-3-5-haiku-latest", "ANTHROPIC_MODEL"),
-            ("Grok", "xai", "XAI_API_KEY", "grok-3-mini", "XAI_MODEL"),
-            ("DeepSeek", "deepseek", "DEEPSEEK_API_KEY", "deepseek-chat", "DEEPSEEK_MODEL"),
-            ("Gemini", "gemini", "GEMINI_API_KEY", "gemini-2.5-flash", "GEMINI_MODEL"),
+            ("ChatGPT", "openai", "OPENAI_API_KEY", "gpt-6-luna", "OPENAI_MODEL"),
+            ("Claude", "anthropic", "ANTHROPIC_API_KEY", "claude-haiku-5-5", "ANTHROPIC_MODEL"),
+            ("Grok", "xai", "XAI_API_KEY", "grok-4.7", "XAI_MODEL"),
+            ("DeepSeek", "deepseek", "DEEPSEEK_API_KEY", "deepseek-v4-flash", "DEEPSEEK_MODEL"),
+            ("Gemini", "gemini", "GEMINI_API_KEY", "gemini-3.8-flash", "GEMINI_MODEL"),
         ]
         macro_rows = intel.list_economic_observations(limit=20)
         prices, market_status, _, feed_error = get_market_snapshot()
@@ -365,7 +365,7 @@ with tabs[4]:
         if openai_result.get("status") == "SUCCESS":
             try:
                 key = str(st.secrets.get("OPENAI_API_KEY", "") or "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
-                model = str(st.secrets.get("OPENAI_MODEL", "gpt-4o-mini") or "gpt-4o-mini").strip()
+                model = str(st.secrets.get("OPENAI_MODEL", "gpt-6-luna") or "gpt-6-luna").strip()
                 synthesis_prompt = (
                     "You are the final synthesis analyst. Compare these independent model responses. "
                     "Identify consensus, disagreement, unsupported claims and data gaps. Give a cautious final research verdict "
