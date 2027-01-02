@@ -240,6 +240,10 @@ with tabs[3]:
     st.markdown(
         "- [Bangladesh Bank Open Data Initiative — Monthly Economic Trends and downloadable Excel](https://www.bb.org.bd/en/index.php/econdata)\n"
         "- [Bangladesh Bank inflation statistics](https://www.bb.org.bd/en/index.php/econdata/inflation)\n"
+        "- [USD/BDT exchange rates](https://www.bb.org.bd/en/index.php/econdata/exchangerate)\n"
+        "- [Foreign exchange reserves](https://www.bb.org.bd/en/index.php/econdata/intreserve)\n"
+        "- [Remittance inflows](https://www.bb.org.bd/en/index.php/econdata/wageremitance)\n"
+        "- [Interest rates](https://www.bb.org.bd/en/index.php/econdata/intrate)\n"
         "- [Bangladesh Bank National Summary Data Page (IMF SDDS)](https://www.bb.org.bd/econdata/nsdp/nsdp_bb.php)\n"
         "- [Bangladesh Bureau of Statistics](https://bbs.gov.bd/)"
     )
