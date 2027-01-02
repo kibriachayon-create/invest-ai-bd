@@ -84,8 +84,30 @@ def hide_sidebar():
         }
         @media (max-width: 640px) {
             [data-testid="stAppViewContainer"] .main .block-container {
-                padding-left: .85rem;
-                padding-right: .85rem;
+                padding: .85rem .75rem 1.5rem;
+            }
+            [data-testid="stHorizontalBlock"] {
+                flex-wrap: wrap !important;
+                gap: .55rem !important;
+            }
+            [data-testid="stHorizontalBlock"] > div {
+                flex: 1 1 calc(50% - .3rem) !important;
+                min-width: calc(50% - .3rem) !important;
+            }
+            [data-testid="stMetric"] {
+                padding: .65rem .7rem !important;
+                border-radius: 9px !important;
+            }
+            [data-testid="stDataFrame"] {
+                max-width: 100% !important;
+                overflow-x: auto !important;
+            }
+            [data-testid="stTabs"] [role="tablist"] {
+                overflow-x: auto !important;
+                flex-wrap: nowrap !important;
+            }
+            [data-testid="stTabs"] button[role="tab"] {
+                white-space: nowrap !important;
             }
         }
         </style>
@@ -96,7 +118,19 @@ def hide_sidebar():
 
 def render_page_header():
     hide_sidebar()
-    st.page_link("app.py", label="Dashboard", icon="🏠")
+    nav_top = st.columns(2, gap="small")
+    primary_links = [
+        ("app.py", "Dashboard", "🏠"),
+        ("pages/05_Portfolio.py", "Portfolio", "💼"),
+        ("pages/13_Top_10_Investment_Picks.py", "Top 10 Picks", "🏆"),
+        ("pages/1_Stock_Research.py", "Stock Research", "🔎"),
+    ]
+    for index, (path, label, icon) in enumerate(primary_links):
+        with nav_top[index % 2]:
+            st.page_link(path, label=label, icon=icon, use_container_width=True)
+    with st.expander("More Workspaces", expanded=False):
+        _render_link_group("Research, AI & Market", PAGES[4:], columns=2)
+    st.divider()
 
 
 def _render_link_group(title, entries, columns=2):
