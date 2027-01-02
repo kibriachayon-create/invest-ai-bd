@@ -5,10 +5,13 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
+from navigation import render_page_header
 from common import add_indicators, bd_functions, get_history, get_market_snapshot
 from ai_explanations import explain_chart
 
 st.set_page_config(page_title="Market Intelligence | INVEST-AI BD",page_icon="📊",layout="wide")
+
+render_page_header()
 st.title("📊 Market Intelligence")
 st.caption("Chart-first DSE research workspace · market breadth · technical chart studio · multi-stock comparison · screener")
 

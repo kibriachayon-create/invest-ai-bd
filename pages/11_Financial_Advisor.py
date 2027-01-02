@@ -7,6 +7,7 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 import streamlit as st
+from navigation import render_page_header
 
 import db
 import stock_helpers
@@ -14,6 +15,8 @@ from advisor_engine import extract_fundamentals, score_long_term, score_short_te
 from common import bd_functions, norm_prices, get_history, DHAKA
 
 st.set_page_config(page_title="Financial Advisor | INVEST-AI BD", page_icon="🧭", layout="wide")
+
+render_page_header()
 db.init_db()
 
 st.title("🧭 Personal Financial Advisor")

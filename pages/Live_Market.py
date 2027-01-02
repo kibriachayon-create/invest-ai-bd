@@ -1,5 +1,7 @@
 import streamlit as st
+from navigation import render_page_header
 from common import get_market_snapshot
+render_page_header()
 st.title("📈 Live DSE Market")
 st.caption("Source-reported BDShare/DSE feed. Retrieval time is not proof of trade timestamp.")
 if st.button("Refresh market data"): st.cache_data.clear()

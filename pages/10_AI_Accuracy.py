@@ -1,4 +1,5 @@
 import streamlit as st
+from navigation import render_page_header
 import pandas as pd
 from datetime import datetime
 
@@ -8,6 +9,8 @@ from bdshare import get_historical_data
 db.init_db()
 
 st.set_page_config(page_title="AI Accuracy Checker", layout="wide")
+
+render_page_header()
 st.title("🎯 AI Accuracy Checker")
 st.caption(
     "Compares saved model predictions (stored in Supabase) against actual DSE price movement "

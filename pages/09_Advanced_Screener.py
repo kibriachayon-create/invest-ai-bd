@@ -1,6 +1,9 @@
 import streamlit as st
+from navigation import render_page_header
 import pandas as pd
 from common import get_market_snapshot
+render_page_header()
+
 st.title("🎯 Advanced Market Screener")
 st.caption("Filter the currently returned BDShare market snapshot. This is a live-feed screener, not a forecast.")
 if st.button("Refresh screener data"): st.cache_data.clear()

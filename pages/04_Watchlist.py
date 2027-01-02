@@ -1,5 +1,8 @@
 import streamlit as st
+from navigation import render_page_header
 from common import get_market_snapshot
+render_page_header()
+
 st.title("⭐ Watchlist & Price Alerts")
 st.caption("Watchlist and alert thresholds are stored in this browser session only; they are not yet persisted across devices.")
 prices,_,_,err=get_market_snapshot()

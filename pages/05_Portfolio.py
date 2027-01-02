@@ -1,4 +1,5 @@
 import streamlit as st
+from navigation import render_page_header
 import pandas as pd
 import plotly.graph_objects as go
 from datetime import date
@@ -10,6 +11,8 @@ from bdshare import get_current_trade_data, get_last_trade_price_data
 db.init_db()
 
 st.set_page_config(page_title="Portfolio", layout="wide")
+
+render_page_header()
 st.title("💼 Portfolio")
 
 if db.IS_POSTGRES:

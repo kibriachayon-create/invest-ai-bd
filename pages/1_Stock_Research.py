@@ -1,4 +1,5 @@
 import streamlit as st
+from navigation import render_page_header
 import pandas as pd
 import numpy as np
 import json
@@ -18,6 +19,8 @@ from bdshare import (
 db.init_db()
 
 st.set_page_config(page_title="Stock Chart, Fundamentals & News", layout="wide")
+
+render_page_header()
 
 st.markdown("""
 <style>
