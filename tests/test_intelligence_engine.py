@@ -33,6 +33,21 @@ class RecommendationEvaluationTests(unittest.TestCase):
         result = evaluate_recommendation(rec, self.history)
         self.assertEqual(result["outcome"], "DEFENSIVE_CORRECT")
 
+    def test_benchmark_relative_and_risk_metrics(self):
+        rec = {"created_at": "2027-01-02", "horizon_sessions": 2,
+               "reference_price": 100, "stance": "BUY"}
+        benchmark = [
+            {"date": "2027-01-02", "close": 100},
+            {"date": "2027-01-03", "close": 101},
+            {"date": "2027-01-04", "close": 102},
+            {"date": "2027-01-05", "close": 103},
+        ]
+        result = evaluate_recommendation(rec, self.history, benchmark_history=benchmark)
+        self.assertAlmostEqual(result["benchmark_return_pct"], 2.0)
+        self.assertAlmostEqual(result["excess_return_pct"], -4.0)
+        self.assertLess(result["max_drawdown_pct"], 0)
+        self.assertIsNotNone(result["annualized_volatility_pct"])
+
     def test_macro_prompts_are_qualified(self):
         prompts = economic_sector_implications("Inflation", "8.5%")
         self.assertTrue(prompts)
