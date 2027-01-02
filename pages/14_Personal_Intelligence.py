@@ -362,7 +362,7 @@ with tabs[4]:
 
     st.divider()
     st.subheader("Five-model independent review")
-    st.caption("Runs only providers for which you have supplied API keys. Provider errors and missing keys are shown honestly; no synthetic answers are substituted. Third-party API usage may incur charges under your provider account.")
+    st.caption("Runs only providers for which you have supplied API keys. Provider errors and missing keys are shown honestly; no synthetic answers are substituted. Provider API keys and billing are separate from ChatGPT/Claude web subscriptions. Third-party API usage may incur charges under your provider account.")
     if st.button("Run AI Model Comparison", type="primary", disabled=not question.strip()):
         import os
         from stock_helpers import call_provider
