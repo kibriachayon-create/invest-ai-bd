@@ -90,7 +90,7 @@ streamlit run app.py
 ## Tests
 
 ```bash
-python -m pip install pandas numpy
+python -m pip install pandas numpy lxml requests
 python -m unittest discover -s tests -v
 ```
 
