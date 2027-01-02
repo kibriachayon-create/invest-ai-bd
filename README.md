@@ -4,7 +4,7 @@ Bangladesh DSE research and portfolio dashboard built with Streamlit and BDShare
 
 ## Main features
 
-- Main dashboard: market snapshot, technical ranking, stock explorer and research assistant.
+- Main dashboard: market snapshot, technical ranking, stock explorer and research assistant. Shared navigation includes a persistent dark/light appearance toggle and responsive mobile layout.
 - Market Intelligence (`pages/12_Market_Intelligence.py`): market breadth, chart studio, candlesticks/close charts, SMA/EMA/Bollinger overlays, RSI, MACD, stochastic, ATR, volume, chart drawing annotations, up-to-five-stock indexed comparison, technical screener and CSV exports.
 - Top 10 Investment Picks (`pages/13_Top_10_Investment_Picks.py`): full provider trading-code/current-feed union scan, fundamental/technical/liquidity scoring, explicit eligibility checks, full scan audit trail, saved scan history and optional AI explanations.
 - Financial Advisor (`pages/11_Financial_Advisor.py`): separate short-term and long-term research views.
