@@ -348,7 +348,7 @@ with tabs[5]:
                             "Separate short-term technical evidence from long-term fundamental evidence. "
                             "Explain missing data, relative strengths, risks and what would invalidate each thesis. "
                             "Do not invent sector facts, disclosures, news, catalysts, fair values or targets. "
-                            "Do not force a winner if coverage is inadequate. End with a cautious research shortlist, not trade instructions.\\n\\n"
+                            "Do not force a winner if coverage is inadequate. End with a cautious research shortlist, not trade instructions.\n\n"
                             + frame.to_json(orient="records", force_ascii=False)
                         )
                         with st.spinner("Comparing the selected stocks..."):
