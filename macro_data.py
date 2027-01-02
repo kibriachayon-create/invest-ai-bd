@@ -37,7 +37,10 @@ SOURCES = {
 
 def parse_html_tables(html: str) -> list[pd.DataFrame]:
     """Parse non-empty HTML tables and flatten multi-row headers for display."""
-    tables = pd.read_html(StringIO(str(html)))
+    try:
+        tables = pd.read_html(StringIO(str(html)))
+    except ValueError:
+        return []
     output = []
     for frame in tables:
         if frame.empty:
