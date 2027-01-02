@@ -100,12 +100,14 @@ with tabs[0]:
                 from ai_context import build_portfolio_context
                 from stock_helpers import call_provider
                 mandate = intel.load_profile()
+                trading_history = intel.personal_trading_summary()
                 prompt = (
                     "Review this Bangladesh DSE portfolio cautiously. Give each holding an ADD-FOR-RESEARCH / HOLD / REVIEW / REDUCE / SELL-FOR-FURTHER-RESEARCH assessment, "
                     "but do not issue an automatic trade instruction. Explain concentration, unrealised performance, data gaps, "
                     "and what issuer disclosures or price evidence would change the view. Do not invent fundamentals, news, targets or catalysts. "
                     "If a price is missing, explicitly say so. Consider this investment mandate: "
                     + json.dumps(mandate, ensure_ascii=False)
+                    + "\n\nPersonal trading history: " + json.dumps(trading_history, ensure_ascii=False, default=str)
                     + "\n\n" + build_portfolio_context(price_lookup)
                 )
                 with st.spinner("Preparing portfolio risk and holding review..."):
@@ -116,6 +118,20 @@ with tabs[0]:
     if st.session_state.get("personal_intelligence_portfolio_review"):
         st.markdown("#### AI Portfolio Review")
         st.markdown(st.session_state["personal_intelligence_portfolio_review"])
+
+    st.markdown("#### Personal trading history")
+    trade_history = intel.personal_trading_summary()
+    t1, t2, t3, t4 = st.columns(4)
+    t1.metric("Closed Sell Events", trade_history["closed_sell_events"])
+    t2.metric("Realised P/L (BDT)", f"{trade_history['total_realized_pl_bdt']:,.2f}")
+    t3.metric("Historical Win Rate", "—" if trade_history["directional_win_rate_pct"] is None else f"{trade_history['directional_win_rate_pct']:.1f}%")
+    t4.metric("Average Holding Days", "—" if trade_history["average_holding_days"] is None else f"{trade_history['average_holding_days']:.1f}")
+    st.caption(f"Based on {trade_history['buy_transactions']} buy and {trade_history['sell_transactions']} sell transactions. {trade_history['unmatched_sell_events']} unmatched sell events excluded. {trade_history['method']}")
+    if trade_history["by_symbol"]:
+        st.dataframe(pd.DataFrame([
+            {"Symbol": symbol, **values}
+            for symbol, values in trade_history["by_symbol"].items()
+        ]), use_container_width=True, hide_index=True)
 
 with tabs[1]:
     st.subheader("Record an investment view")
@@ -341,6 +357,7 @@ with tabs[4]:
                     lookup = dict(zip(trusted["symbol"], trusted["ltp"]))
                 portfolio_context = enrich_prompt(question, lookup)
                 mandate_context = json.dumps(intel.load_profile(), ensure_ascii=False)
+                trading_history_context = json.dumps(intel.personal_trading_summary(), ensure_ascii=False, default=str)
                 macro_rows = intel.list_economic_observations(limit=20)
                 macro_context = json.dumps(macro_rows, ensure_ascii=False, default=str)
                 official_macro_context = json.dumps(build_official_macro_context(), ensure_ascii=False, default=str)
@@ -352,6 +369,7 @@ with tabs[4]:
                     "say so. Explain buy/hold/watch/avoid considerations, entry/target/risk only as scenarios, "
                     "and never promise returns. This is decision support, not a personalised regulated financial service.\n\n"
                     + portfolio_context + "\n\nSaved investment mandate: " + mandate_context
+                    + "\n\nPersonal trading history and realised outcomes: " + trading_history_context
                     + "\n\nMarket status: " + str(market_status)
                     + "\nMarket feed error: " + str(feed_error)
                     + "\nSource-stamped economic observations (may be manually entered): " + macro_context
@@ -391,6 +409,7 @@ with tabs[4]:
         from ai_context import enrich_prompt
         context = enrich_prompt(question, trusted_lookup)
         mandate_context = json.dumps(intel.load_profile(), ensure_ascii=False)
+        trading_history_context = json.dumps(intel.personal_trading_summary(), ensure_ascii=False, default=str)
         compare_prompt = (
             "You are an independent Bangladesh DSE investment research analyst. Use only supplied context. "
             "Separate verified facts, assumptions and unknowns. Explain short-term and long-term perspectives, "
@@ -398,6 +417,7 @@ with tabs[4]:
             "news, company disclosures, catalysts, entry levels or targets. If evidence is insufficient, say so. "
             "Do not guarantee returns or present this as a trade instruction.\n\n"
             + context + "\n\nSaved investment mandate: " + mandate_context
+            + "\n\nPersonal trading history and realised outcomes: " + trading_history_context
             + "\n\nMarket status: " + str(market_status)
             + "\nMarket feed issue: " + str(feed_error)
             + "\nSource-stamped macro observations: " + json.dumps(macro_rows, ensure_ascii=False, default=str)
