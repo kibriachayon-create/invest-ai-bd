@@ -153,6 +153,9 @@ with tabs[2]:
     records = intel.list_recommendations()
     if st.button("Evaluate Due Recommendations", type="primary", disabled=not records):
         done, pending, errors = 0, 0, []
+        benchmark_history, benchmark_error = get_history("DSEX", days=900)
+        if benchmark_error:
+            benchmark_history = None
         progress = st.progress(0)
         for idx, rec in enumerate(records):
             try:
@@ -161,7 +164,7 @@ with tabs[2]:
                     pending += 1
                 else:
                     for horizon in (5, 10, 20, 30, 60):
-                        result = intel.evaluate_recommendation(rec, hist, horizon_sessions=horizon)
+                        result = intel.evaluate_recommendation(rec, hist, horizon_sessions=horizon, benchmark_history=benchmark_history)
                         if result.get("status") == "EVALUATED":
                             intel.persist_outcome(rec["id"], horizon, result)
                             done += 1
@@ -170,14 +173,23 @@ with tabs[2]:
             except Exception as exc:
                 errors.append(f"{rec['symbol']}: {type(exc).__name__}")
             progress.progress((idx + 1) / max(1, len(records)))
-        st.success(f"Evaluation complete: {done} evaluated, {pending} pending.")
+        st.success(f"Evaluation complete: {done} horizon results evaluated, {pending} pending.")
+        if benchmark_history is None:
+            st.info("DSEX benchmark history unavailable. Stock returns and drawdown are still measured; benchmark-relative metrics remain blank.")
         if errors:
             st.warning("Some symbols could not be evaluated: " + "; ".join(errors[:10]))
     outcomes = intel.outcome_summary()
     if outcomes:
         frame = pd.DataFrame(outcomes)
         frame["win_rate_pct"] = (frame["positive_count"] / frame["evaluated"] * 100).round(1)
-        frame = frame.rename(columns={"strategy":"Strategy","model_name":"Model","horizon_sessions":"Horizon (Sessions)","evaluated":"Evaluated","avg_return":"Average Return (%)","win_rate_pct":"Positive Return Rate (%)"})
+        frame = frame.rename(columns={
+            "strategy":"Strategy", "model_name":"Model", "horizon_sessions":"Horizon (Sessions)",
+            "evaluated":"Evaluated", "avg_return":"Average Return (%)",
+            "avg_benchmark_return":"Average DSEX Return (%)", "avg_excess_return":"Average Excess Return (%)",
+            "avg_max_drawdown":"Average Max Drawdown (%)",
+            "avg_annualized_volatility":"Annualised Volatility (%)",
+            "avg_sharpe_ratio":"Average Sharpe Proxy", "win_rate_pct":"Positive Return Rate (%)"
+        })
         st.dataframe(frame, use_container_width=True, hide_index=True)
         st.caption("Scorecard currently measures forward price return and positive-return frequency. It does not yet measure risk-adjusted alpha, benchmark-relative performance or calibration.")
     else:
