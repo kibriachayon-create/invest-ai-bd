@@ -184,7 +184,7 @@ with tabs[2]:
                 if err:
                     pending += 1
                 else:
-                    for horizon in (5, 10, 20, 30, 60):
+                    for horizon in (5, 10, 20, 30, 60, 90, 120, 180, 250):
                         result = intel.evaluate_recommendation(rec, hist, horizon_sessions=horizon, benchmark_history=benchmark_history)
                         if result.get("status") == "EVALUATED":
                             intel.persist_outcome(rec["id"], horizon, result)
@@ -212,7 +212,7 @@ with tabs[2]:
             "avg_sharpe_ratio":"Average Sharpe Proxy", "win_rate_pct":"Positive Return Rate (%)"
         })
         st.dataframe(frame, use_container_width=True, hide_index=True)
-        st.caption("Scorecard currently measures forward price return and positive-return frequency. It does not yet measure risk-adjusted alpha, benchmark-relative performance or calibration.")
+        st.caption("Metrics include average stock return, DSEX return where available, excess return, maximum drawdown, annualised volatility and a Sharpe-style proxy. Results are descriptive; they are not calibrated forecasts.")
     else:
         st.info("No completed forward horizons yet. Save recommendations and evaluate them after sufficient DSE trading sessions.")
 
@@ -514,6 +514,17 @@ with tabs[5]:
             frame = pd.DataFrame(comparison)
             st.dataframe(frame, use_container_width=True, hide_index=True)
             st.caption("Technical and fundamental scores are separate signals. Fundamental coverage below 70% is not a reliable quality conclusion. LTP is shown only from the current trade feed.")
+            prediction_strategy = st.selectbox("Strategy for saved model predictions", ["SHORT_TERM", "LONG_TERM"], key="comparison_prediction_strategy")
+            if prediction_strategy == "SHORT_TERM":
+                prediction_horizons = [5, 10, 20, 30, 60]
+                default_prediction_horizon = int(intel.load_profile().get("short_horizon", 10))
+            else:
+                prediction_horizons = [60, 90, 120, 180, 250]
+                default_prediction_horizon = int(intel.load_profile().get("long_horizon", 180))
+            prediction_horizon = st.selectbox(
+                "Primary strategy horizon (trading sessions)", prediction_horizons,
+                index=prediction_horizons.index(default_prediction_horizon) if default_prediction_horizon in prediction_horizons else 1,
+            )
             if st.session_state.get("intelligence_comparison_pe_error"):
                 st.warning("P/E provider unavailable: " + st.session_state["intelligence_comparison_pe_error"])
             if st.session_state.get("intelligence_comparison_failures"):
@@ -569,6 +580,35 @@ with tabs[5]:
                                               "text": f"{type(exc).__name__}: {exc}"}
                     progress.progress((idx + 1) / len(provider_specs))
                 progress.empty()
+                ledger_saved, ledger_errors = 0, []
+                price_by_symbol = {
+                    str(row["Symbol"]).upper(): row["Current Feed LTP"]
+                    for _, row in frame.iterrows()
+                }
+                asof_by_symbol = {
+                    str(row["Symbol"]).upper(): str(row["History As-Of"])
+                    for _, row in frame.iterrows()
+                }
+                for item in prediction_rows:
+                    symbol = item["symbol"]
+                    price = price_by_symbol.get(symbol)
+                    if price is None or pd.isna(price) or float(price) <= 0:
+                        continue
+                    try:
+                        intel.record_recommendation({
+                            "symbol": symbol, "strategy": prediction_strategy,
+                            "stance": item["remark"].split(":", 1)[0].strip(),
+                            "horizon_sessions": prediction_horizon,
+                            "reference_price": float(price),
+                            "confidence": None,
+                            "thesis": item["remark"],
+                            "model_name": item["model"],
+                            "data_asof": asof_by_symbol.get(symbol, date.today().isoformat()),
+                            "evidence": frame[frame["Symbol"].astype(str).str.upper().eq(symbol)].to_dict("records"),
+                        })
+                        ledger_saved += 1
+                    except Exception as exc:
+                        ledger_errors.append(f"{item['model']} {symbol}: {type(exc).__name__}")
                 run_id = None
                 if prediction_rows:
                     try:
@@ -583,6 +623,10 @@ with tabs[5]:
                 results["Saved to AI Accuracy"] = {
                     "status": "SAVED" if run_id else "NO VALID PREDICTIONS",
                     "text": f"Saved {len(prediction_rows)} model-symbol predictions. Run ID: {run_id or 'not created'}. The AI Accuracy page will evaluate completed forward horizons."
+                }
+                results["Saved to Learning Ledger"] = {
+                    "status": "SAVED" if ledger_saved else "NO VALID PRICES",
+                    "text": f"Saved {ledger_saved} model recommendations to the personal learning ledger using {prediction_strategy}, {prediction_horizon} sessions. Recommendations without a verified current-feed LTP were skipped. Errors: {len(ledger_errors)}."
                 }
                 openai_result = results.get("ChatGPT", {})
                 if openai_result.get("status") == "SUCCESS":
