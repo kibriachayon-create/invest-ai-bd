@@ -9,6 +9,7 @@ PAGES = [
     ("pages/09_Advanced_Screener.py", "Advanced Screener", "🎯"),
     ("pages/11_Financial_Advisor.py", "Financial Advisor", "🤖"),
     ("pages/10_AI_Accuracy.py", "AI Accuracy", "📈"),
+    ("pages/14_Personal_Intelligence.py", "Personal Intelligence", "🧠"),
     ("pages/Live_Market.py", "Live Market", "⚡"),
     ("pages/12_Market_Intelligence.py", "Market Intelligence", "🧠"),
 ]
@@ -115,6 +116,53 @@ def hide_sidebar():
         unsafe_allow_html=True,
     )
 
+    theme = st.radio("Theme", ["Dark", "Light"], horizontal=True, key="invest_ai_theme")
+    if theme == "Light":
+        st.markdown(
+            """
+            <style>
+            :root { color-scheme: light; }
+            html, body, [data-testid="stAppViewContainer"], .stApp {
+                background: #f5f7fb !important;
+                color: #172033 !important;
+            }
+            [data-testid="stHeader"] { background: #f5f7fb !important; }
+            [data-testid="stAppViewContainer"] .main .block-container { color: #172033 !important; }
+            [data-testid="stMarkdown"], [data-testid="stCaptionContainer"],
+            [data-testid="stText"], p, li, label, h1, h2, h3, h4 {
+                color: #253047 !important;
+            }
+            [data-testid="stMetric"], .stAlert, div[data-testid="stExpander"] {
+                background: #ffffff !important;
+                color: #172033 !important;
+                border: 1px solid #d7deea !important;
+                border-radius: 10px !important;
+            }
+            [data-testid="stDataFrame"] { background: #ffffff !important; }
+            [data-testid="stPageLink"] a {
+                background: #ffffff !important;
+                color: #172033 !important;
+                border-color: #d7deea !important;
+            }
+            [data-testid="stPageLink"] a:hover {
+                background: #edf3fb !important;
+                border-color: #7aa5dc !important;
+            }
+            .stButton > button {
+                background: #eaf1fb !important;
+                color: #17365f !important;
+                border: 1px solid #b9cbe3 !important;
+            }
+            input, textarea, [data-baseweb="select"] > div {
+                background: #ffffff !important;
+                color: #172033 !important;
+            }
+            [data-testid="stTabs"] button[role="tab"] { color: #253047 !important; }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
 
 def render_page_header():
     hide_sidebar()
@@ -148,5 +196,5 @@ def render_dashboard_navigation():
     st.caption("Choose a workspace. All existing research and portfolio pages remain available.")
     _render_link_group("My Investment", PAGES[:3], columns=3)
     _render_link_group("Research & Discovery", PAGES[3:5], columns=2)
-    _render_link_group("AI Advisory", PAGES[5:7], columns=2)
-    _render_link_group("Market Intelligence", PAGES[7:9], columns=2)
+    _render_link_group("AI Advisory", PAGES[5:8], columns=2)
+    _render_link_group("Market Intelligence", PAGES[8:10], columns=2)

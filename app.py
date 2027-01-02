@@ -27,7 +27,7 @@ apply_black_theme()
 db.init_db()
 render_dashboard_navigation()
 
-APP_VERSION = "4.9.0"
+APP_VERSION = "5.0.0"
 HISTORY_DAYS = 550
 FRESHNESS_DAYS = 5
 

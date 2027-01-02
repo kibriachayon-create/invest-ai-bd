@@ -1,5 +1,6 @@
 """Top 10 DSE investment research shortlist."""
 from __future__ import annotations
+from datetime import date
 import json
 import uuid
 import pandas as pd
@@ -8,10 +9,12 @@ from navigation import render_page_header
 from investment_scan import run_full_scan
 from scan_store import latest_scan, scan_history, save_explanations, latest_incomplete_scan_job
 from ai_explanations import explain_candidates
+import intelligence_engine as intel
 
 st.set_page_config(page_title="Top 10 Investment Picks | INVEST-AI BD",page_icon="🏆",layout="wide")
 
 render_page_header()
+intel.init_intelligence_schema()
 st.title("🏆 Investment Intelligence")
 st.caption("Three independent research lists plus a coverage-controlled combined shortlist. Deterministic calculations rank stocks; AI explains evidence only.")
 
@@ -113,6 +116,50 @@ with tab_c:
         st.download_button("Download combined Top 10 CSV",ranked.to_csv(index=False).encode("utf-8-sig"),"invest_ai_bd_top10.csv","text/csv")
 
 if not ranked.empty:
+    st.subheader("Track combined shortlist in Personal Learning Engine")
+    st.caption("The combined score is a research shortlist, not a buy signal. Saved entries are recorded as WATCH so future price performance can be measured without pretending the score is an explicit trade instruction.")
+    strategy = st.selectbox("Tracking strategy", ["SHORT_TERM", "LONG_TERM"], key="top10_tracking_strategy")
+    profile = intel.load_profile()
+    horizon_options = [5, 10, 20, 30, 60] if strategy == "SHORT_TERM" else [60, 90, 120, 180, 250]
+    default_horizon = int(profile.get("short_horizon", 10) if strategy == "SHORT_TERM" else profile.get("long_horizon", 180))
+    horizon = st.selectbox(
+        "Evaluation horizon (trading sessions)", horizon_options,
+        index=horizon_options.index(default_horizon) if default_horizon in horizon_options else 1,
+        key="top10_tracking_horizon",
+    )
+    scan_model = f"INVEST-AI BD Combined Score · {scan.get('run_id', '')}"
+    existing = [r for r in intel.list_recommendations(limit=2000) if r.get("model_name") == scan_model]
+    if existing:
+        st.caption(f"This scan is already in the learning ledger ({len(existing)} entries).")
+    if st.button("Record Top 10 as WATCH candidates", type="primary", disabled=bool(existing)):
+        saved_count, skipped_count = 0, 0
+        for _, row in ranked.iterrows():
+            if str(row.get("price_source", "")).strip().lower() != "current trade feed":
+                skipped_count += 1
+                continue
+            try:
+                price = float(row.get("price"))
+                if pd.isna(price) or price <= 0:
+                    skipped_count += 1
+                    continue
+                thesis = (
+                    f"Combined research score {row.get('combined_score')}; "
+                    f"fundamental {row.get('fundamental_score')} ({row.get('fundamental_coverage')}% coverage); "
+                    f"technical {row.get('technical_score')}; liquidity proxy {row.get('liquidity_score')}. "
+                    "This is a WATCH shortlist entry, not a BUY recommendation."
+                )
+                intel.record_recommendation({
+                    "symbol": str(row.get("symbol", "")).upper(),
+                    "strategy": strategy, "stance": "WATCH",
+                    "horizon_sessions": horizon, "reference_price": price,
+                    "thesis": thesis, "risks": "Review issuer disclosures, data freshness, execution liquidity and missing fundamentals.",
+                    "model_name": scan_model, "data_asof": date.today().isoformat(),
+                    "evidence": {"scan_run_id": scan.get("run_id"), "score_row": row.to_dict()},
+                })
+                saved_count += 1
+            except Exception:
+                skipped_count += 1
+        st.success(f"Saved {saved_count} WATCH candidates to the Personal Learning Engine; skipped {skipped_count} unverified or invalid-price rows.")
     st.subheader("Combined shortlist research cards")
     for _,row in ranked.iterrows():
         with st.expander(f"#{int(row.get('rank',0))} · {row.get('symbol')} · {row.get('combined_score')}"):
