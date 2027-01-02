@@ -7,12 +7,12 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
+st.set_page_config(page_title="Personal Intelligence | INVEST-AI BD", page_icon="🧠", layout="wide")
+
 import db
 import intelligence_engine as intel
 from common import get_history, get_market_snapshot
 from navigation import render_page_header
-
-st.set_page_config(page_title="Personal Intelligence | INVEST-AI BD", page_icon="🧠", layout="wide")
 db.init_db()
 intel.init_intelligence_schema()
 render_page_header()
