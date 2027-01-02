@@ -57,7 +57,14 @@ class RecommendationEvaluationTests(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as temp_dir:
                 db.DB_PATH = os.path.join(temp_dir, "test_invest.db")
+                db.init_db()
                 intel.init_intelligence_schema()
+                db.add_transaction("SQURPHARMA", "BUY", "2027-01-01", 100, 10, fees=10)
+                db.add_transaction("SQURPHARMA", "SELL", "2027-01-11", 120, 10, fees=10)
+                trade_summary = intel.personal_trading_summary()
+                self.assertEqual(trade_summary["closed_sell_events"], 1)
+                self.assertEqual(trade_summary["directional_win_rate_pct"], 100.0)
+                self.assertAlmostEqual(trade_summary["total_realized_pl_bdt"], 190.0)
                 intel.save_profile({"capital_bdt": 50000, "risk_preference": "Moderate"})
                 self.assertEqual(intel.load_profile()["capital_bdt"], "50000")
                 recommendation_id = intel.record_recommendation({
