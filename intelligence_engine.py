@@ -400,7 +400,7 @@ def personal_trading_summary() -> dict:
     transactions = db.list_transactions()
     states = {}
     realised = []
-    buy_count = sell_count = 0
+    buy_count = sell_count = unmatched_sell_events = 0
     turnover = 0.0
 
     def parse_day(value):
@@ -428,8 +428,11 @@ def personal_trading_summary() -> dict:
                 state["date_qty_sum"] += trade_day.toordinal() * qty
         else:
             sell_count += 1
-            sell_qty = min(qty, state["qty"]) if state["qty"] > 0 else qty
-            avg_cost = state["cost"] / state["qty"] if state["qty"] > 0 else 0.0
+            if state["qty"] <= 0:
+                unmatched_sell_events += 1
+                continue
+            sell_qty = min(qty, state["qty"])
+            avg_cost = state["cost"] / state["qty"]
             cost_out = avg_cost * sell_qty
             fee_alloc = fees * (sell_qty / qty)
             proceeds = sell_qty * price - fee_alloc
@@ -459,6 +462,7 @@ def personal_trading_summary() -> dict:
     return {
         "buy_transactions": buy_count,
         "sell_transactions": sell_count,
+        "unmatched_sell_events": unmatched_sell_events,
         "closed_sell_events": len(realised),
         "winning_sell_events": len(wins),
         "losing_sell_events": len(losses),
