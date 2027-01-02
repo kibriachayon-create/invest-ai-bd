@@ -24,7 +24,7 @@ else:
 @st.cache_data(ttl=60, show_spinner=False)
 def load_symbols_and_prices():
     frames = []
-    for fn in (get_current_trade_data, get_last_trade_price_data):
+    for fn in (get_current_trade_data,):
         try:
             df = fn()
             if isinstance(df, pd.DataFrame) and not df.empty:
