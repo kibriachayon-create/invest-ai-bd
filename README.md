@@ -78,7 +78,7 @@ DEEPSEEK_MODEL = "deepseek-v4-flash"
 GEMINI_MODEL = "gemini-3.8-flash"
 ```
 
-Never commit API keys to the repository.
+API access is separate from consumer ChatGPT/Claude subscriptions and may be billed per token by each provider. Never commit API keys to the repository.
 
 ## Run locally
 
