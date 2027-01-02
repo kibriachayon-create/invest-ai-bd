@@ -393,3 +393,85 @@ def extract_structured_predictions(response_text: str, allowed_symbols) -> list[
         output.append({"symbol": symbol, "rank": rank, "stance": stance, "remark": f"{stance}: {remark}"})
         seen.add(symbol)
     return output
+
+
+def personal_trading_summary() -> dict:
+    """Summarise realised personal trade history using the same weighted-average cost convention as db.compute_holdings."""
+    transactions = db.list_transactions()
+    states = {}
+    realised = []
+    buy_count = sell_count = 0
+    turnover = 0.0
+
+    def parse_day(value):
+        try:
+            return date.fromisoformat(str(value)[:10])
+        except (TypeError, ValueError):
+            return None
+
+    for tx in transactions:
+        symbol = str(tx.get("symbol", "")).upper()
+        side = str(tx.get("side", "")).upper()
+        qty = float(tx.get("quantity") or 0)
+        price = float(tx.get("price") or 0)
+        fees = float(tx.get("fees") or 0)
+        trade_day = parse_day(tx.get("trade_date"))
+        if not symbol or qty <= 0 or price <= 0 or side not in {"BUY", "SELL"}:
+            continue
+        state = states.setdefault(symbol, {"qty": 0.0, "cost": 0.0, "date_qty_sum": 0.0})
+        turnover += qty * price
+        if side == "BUY":
+            buy_count += 1
+            state["qty"] += qty
+            state["cost"] += qty * price + fees
+            if trade_day:
+                state["date_qty_sum"] += trade_day.toordinal() * qty
+        else:
+            sell_count += 1
+            sell_qty = min(qty, state["qty"]) if state["qty"] > 0 else qty
+            avg_cost = state["cost"] / state["qty"] if state["qty"] > 0 else 0.0
+            cost_out = avg_cost * sell_qty
+            fee_alloc = fees * (sell_qty / qty)
+            proceeds = sell_qty * price - fee_alloc
+            pnl = proceeds - cost_out
+            avg_buy_day = (
+                date.fromordinal(int(state["date_qty_sum"] / state["qty"]))
+                if state["qty"] > 0 and state["date_qty_sum"] > 0 else None
+            )
+            holding_days = (trade_day - avg_buy_day).days if trade_day and avg_buy_day and trade_day >= avg_buy_day else None
+            realised.append({"symbol": symbol, "realized_pl": round(pnl, 2), "holding_days": holding_days})
+            if state["qty"] > 0:
+                state["qty"] -= sell_qty
+                state["cost"] -= cost_out
+                state["date_qty_sum"] *= (state["qty"] / (state["qty"] + sell_qty)) if state["qty"] + sell_qty > 0 else 0
+                if state["qty"] <= 1e-9:
+                    state.update({"qty": 0.0, "cost": 0.0, "date_qty_sum": 0.0})
+
+    wins = [x for x in realised if x["realized_pl"] > 0]
+    losses = [x for x in realised if x["realized_pl"] < 0]
+    holding_days = [x["holding_days"] for x in realised if x["holding_days"] is not None]
+    by_symbol = {}
+    for item in realised:
+        entry = by_symbol.setdefault(item["symbol"], {"closed_sells": 0, "realized_pl": 0.0, "wins": 0})
+        entry["closed_sells"] += 1
+        entry["realized_pl"] += item["realized_pl"]
+        entry["wins"] += int(item["realized_pl"] > 0)
+    return {
+        "buy_transactions": buy_count,
+        "sell_transactions": sell_count,
+        "closed_sell_events": len(realised),
+        "winning_sell_events": len(wins),
+        "losing_sell_events": len(losses),
+        "directional_win_rate_pct": round(len(wins) / len(realised) * 100, 2) if realised else None,
+        "total_realized_pl_bdt": round(sum(x["realized_pl"] for x in realised), 2),
+        "average_realized_pl_bdt": round(sum(x["realized_pl"] for x in realised) / len(realised), 2) if realised else None,
+        "average_win_bdt": round(sum(x["realized_pl"] for x in wins) / len(wins), 2) if wins else None,
+        "average_loss_bdt": round(sum(x["realized_pl"] for x in losses) / len(losses), 2) if losses else None,
+        "average_holding_days": round(sum(holding_days) / len(holding_days), 1) if holding_days else None,
+        "gross_turnover_bdt": round(turnover, 2),
+        "by_symbol": {
+            symbol: {**values, "realized_pl": round(values["realized_pl"], 2)}
+            for symbol, values in by_symbol.items()
+        },
+        "method": "Weighted-average cost from recorded transactions; realised sell events are not necessarily independent trades.",
+    }
