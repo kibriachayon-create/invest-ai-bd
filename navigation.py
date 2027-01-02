@@ -116,6 +116,53 @@ def hide_sidebar():
         unsafe_allow_html=True,
     )
 
+    theme = st.radio("Theme", ["Dark", "Light"], horizontal=True, key="invest_ai_theme")
+    if theme == "Light":
+        st.markdown(
+            """
+            <style>
+            :root { color-scheme: light; }
+            html, body, [data-testid="stAppViewContainer"], .stApp {
+                background: #f5f7fb !important;
+                color: #172033 !important;
+            }
+            [data-testid="stHeader"] { background: #f5f7fb !important; }
+            [data-testid="stAppViewContainer"] .main .block-container { color: #172033 !important; }
+            [data-testid="stMarkdown"], [data-testid="stCaptionContainer"],
+            [data-testid="stText"], p, li, label, h1, h2, h3, h4 {
+                color: #253047 !important;
+            }
+            [data-testid="stMetric"], .stAlert, div[data-testid="stExpander"] {
+                background: #ffffff !important;
+                color: #172033 !important;
+                border: 1px solid #d7deea !important;
+                border-radius: 10px !important;
+            }
+            [data-testid="stDataFrame"] { background: #ffffff !important; }
+            [data-testid="stPageLink"] a {
+                background: #ffffff !important;
+                color: #172033 !important;
+                border-color: #d7deea !important;
+            }
+            [data-testid="stPageLink"] a:hover {
+                background: #edf3fb !important;
+                border-color: #7aa5dc !important;
+            }
+            .stButton > button {
+                background: #eaf1fb !important;
+                color: #17365f !important;
+                border: 1px solid #b9cbe3 !important;
+            }
+            input, textarea, [data-baseweb="select"] > div {
+                background: #ffffff !important;
+                color: #172033 !important;
+            }
+            [data-testid="stTabs"] button[role="tab"] { color: #253047 !important; }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
 
 def render_page_header():
     hide_sidebar()
