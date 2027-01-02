@@ -178,9 +178,15 @@ def score_technicals(history: pd.DataFrame) -> dict[str, Any]:
     parts.append((10,10 if ret20>3 else 7 if ret20>0 else 1))
     available=sum(w for w,_ in parts)
     score=round(sum(p for _,p in parts)/available*100,1) if available else None
-    latest_date = pd.to_datetime(df["date"].iloc[-1]).date() if "date" in df else None
-    stale = bool(latest_date and (pd.Timestamp.now().date()-latest_date).days>10)
-    return {**row,"score":score,"coverage":round(available/90*100),"eligible":bool(score is not None and not stale),"stale":stale,"missing":[]}
+    if "date" not in df:
+        latest_date = None
+        stale = True
+    else:
+        parsed_dates = pd.to_datetime(df["date"], errors="coerce").dropna()
+        latest_date = parsed_dates.max().date() if not parsed_dates.empty else None
+        age_days = (pd.Timestamp.now(tz="Asia/Dhaka").date() - latest_date).days if latest_date else None
+        stale = latest_date is None or age_days is None or age_days < 0 or age_days > 5
+    return {**row,"score":score,"coverage":round(available/90*100),"eligible":bool(score is not None and not stale),"stale":stale,"missing":(["valid history date"] if latest_date is None else [])}
 
 
 def score_liquidity(history: pd.DataFrame) -> dict[str, Any]:
