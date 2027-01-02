@@ -352,3 +352,39 @@ def economic_sector_implications(indicator: str, value: str) -> list[str]:
         "Map the observation to issuer-level revenue, cost, funding and foreign-currency exposures before changing an investment view.",
         "Treat this observation as context only; it is not a standalone buy or sell signal.",
     ]
+
+
+def extract_structured_predictions(response_text: str, allowed_symbols) -> list[dict]:
+    """Extract only valid, explicitly allowed DSE symbols from a model's JSON response."""
+    allowed = {str(s).strip().upper() for s in (allowed_symbols or []) if str(s).strip()}
+    if not allowed:
+        return []
+    raw = str(response_text or "").strip()
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0 or end <= start:
+        return []
+    try:
+        payload = json.loads(raw[start:end + 1])
+    except (TypeError, ValueError):
+        return []
+    predictions = payload.get("predictions", []) if isinstance(payload, dict) else []
+    output, seen = [], set()
+    if not isinstance(predictions, list):
+        return output
+    for item in predictions:
+        if not isinstance(item, dict):
+            continue
+        symbol = str(item.get("symbol", "")).strip().upper()
+        if symbol not in allowed or symbol in seen:
+            continue
+        try:
+            rank = max(1, int(item.get("rank", len(output) + 1)))
+        except (TypeError, ValueError):
+            rank = len(output) + 1
+        stance = str(item.get("stance", "WATCH")).upper()
+        if stance not in {"BUY", "HOLD", "WATCH", "AVOID", "REDUCE", "SELL"}:
+            stance = "WATCH"
+        remark = str(item.get("reason", item.get("remark", "")))[:300]
+        output.append({"symbol": symbol, "rank": rank, "remark": f"{stance}: {remark}"})
+        seen.add(symbol)
+    return output
