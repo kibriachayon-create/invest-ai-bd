@@ -129,12 +129,13 @@ with tabs[2]:
                 if err:
                     pending += 1
                 else:
-                    result = intel.evaluate_recommendation(rec, hist)
-                    if result.get("status") == "EVALUATED":
-                        intel.persist_outcome(rec["id"], rec["horizon_sessions"], result)
-                        done += 1
-                    else:
-                        pending += 1
+                    for horizon in (5, 10, 20, 30, 60):
+                        result = intel.evaluate_recommendation(rec, hist, horizon_sessions=horizon)
+                        if result.get("status") == "EVALUATED":
+                            intel.persist_outcome(rec["id"], horizon, result)
+                            done += 1
+                        else:
+                            pending += 1
             except Exception as exc:
                 errors.append(f"{rec['symbol']}: {type(exc).__name__}")
             progress.progress((idx + 1) / max(1, len(records)))
