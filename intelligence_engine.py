@@ -178,7 +178,7 @@ def _normalise_history(history):
     return sorted({d: p for d, p in cleaned}.items())
 
 
-def evaluate_recommendation(recommendation: dict, history) -> dict:
+def evaluate_recommendation(recommendation: dict, history, horizon_sessions: int | None = None) -> dict:
     """Evaluate at the requested trading-session horizon; never substitute calendar days."""
     rows = _normalise_history(history)
     created = str(recommendation.get("created_at", ""))[:10]
@@ -186,7 +186,7 @@ def evaluate_recommendation(recommendation: dict, history) -> dict:
         start_idx = next(i for i, (d, _) in enumerate(rows) if d >= created)
     except StopIteration:
         return {"status": "PENDING", "reason": "No price observation on/after recommendation date."}
-    target_idx = start_idx + int(recommendation.get("horizon_sessions") or 0)
+    horizon = int(horizon_sessions if horizon_sessions is not None else recommendation.get("horizon_sessions") or 0)\n    target_idx = start_idx + horizon
     if target_idx >= len(rows):
         return {"status": "PENDING", "reason": "Forward trading-session horizon is not complete."}
     entry = recommendation.get("reference_price") or rows[start_idx][1]
