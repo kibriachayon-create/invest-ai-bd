@@ -9,6 +9,7 @@ import json
 import math
 from datetime import date, datetime
 from typing import Iterable
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import db
@@ -125,7 +126,7 @@ def record_recommendation(item: dict) -> int | None:
         raise ValueError("Unsupported recommendation stance.")
     horizon = max(1, int(item.get("horizon_sessions", 10)))
     evidence = item.get("evidence", [])
-    created_at = datetime.utcnow().isoformat(timespec="microseconds")
+    created_at = datetime.now(ZoneInfo("Asia/Dhaka")).replace(tzinfo=None).isoformat(timespec="microseconds")
     params = (
         created_at, symbol, strategy, stance, horizon, item.get("reference_price"),
         item.get("entry_low"), item.get("entry_high"), item.get("target_price"),
