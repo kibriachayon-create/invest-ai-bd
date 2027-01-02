@@ -17,7 +17,7 @@ Bangladesh DSE research and portfolio dashboard built with Streamlit and BDShare
 
 The new Personal Intelligence workspace is additive and uses the existing database connection (SQLite or PostgreSQL). It creates four additive tables: `investment_profile`, `recommendation_ledger`, `recommendation_outcomes` and `economic_observations`.
 
-- Investment mandate stores capital, risk preference, position-risk limit, short/long horizons and objective. The existing Financial Advisor pre-fills its capital, risk and short-term horizon controls from this saved profile.
+- Investment mandate stores capital, risk preference, position-risk limit, short/long horizons and objective. The existing Financial Advisor pre-fills its capital, risk and short-term horizon controls from this saved profile. Personal transaction history is summarised using the portfolio's weighted-average cost convention and supplied to portfolio-aware AI analysis.
 - Portfolio review uses current-trade-feed prices only; missing prices remain missing. AI review is optional and requires `GROQ_API_KEY`.
 - Stock comparison evaluates up to five selected symbols with the existing technical and fundamental scoring engines. AI comparison is an evidence-constrained explanation, not a new numerical score.
 - Recommendation journal stores stance, strategy, horizon, reference price, scenario levels, confidence, thesis, risks, model and data-as-of date. Combined Top 10 scan candidates can be saved as WATCH entries, and structured five-model stock predictions are saved as model-specific recommendations with the verified current-feed reference price.
