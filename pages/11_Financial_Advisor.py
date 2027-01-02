@@ -10,6 +10,7 @@ import streamlit as st
 from navigation import render_page_header
 
 import db
+import intelligence_engine as intel
 import stock_helpers
 from advisor_engine import extract_fundamentals, score_long_term, score_short_term, position_size
 from common import bd_functions, norm_prices, get_history, DHAKA
@@ -18,6 +19,8 @@ st.set_page_config(page_title="Financial Advisor | INVEST-AI BD", page_icon="�
 
 render_page_header()
 db.init_db()
+intel.init_intelligence_schema()
+investment_profile = intel.load_profile()
 
 st.title("🧭 Personal Financial Advisor")
 st.caption("DSE research assistant · Separate short-term trading and long-term investing views · You make the final decision")
@@ -83,9 +86,14 @@ if not current_feed_symbols:
 
 with st.expander("Your investment settings", expanded=False):
     st.subheader("Personal risk and capital settings")
-    capital = st.number_input("Available capital (BDT)", min_value=0.0, value=50000.0, step=5000.0, help="Change this each time you analyse a new opportunity.")
-    risk_pct = st.number_input("Maximum capital risk per idea (%)", min_value=0.25, max_value=3.0, value=1.0, step=0.25)
-    horizon = st.selectbox("Short-term holding horizon", [5, 7, 10, 15], index=2, format_func=lambda x: f"{x} trading sessions")
+    default_capital = max(0.0, float(investment_profile.get("capital_bdt", 50000)))
+    default_risk = min(3.0, max(0.25, float(investment_profile.get("max_position_risk_pct", 1.0))))
+    horizon_options = [5, 7, 10, 15, 20]
+    default_horizon = int(investment_profile.get("short_horizon", 10))
+    horizon_index = horizon_options.index(default_horizon) if default_horizon in horizon_options else 2
+    capital = st.number_input("Available capital (BDT)", min_value=0.0, value=default_capital, step=5000.0, help="Prefilled from My Investment Mandate. You can override it for this analysis.")
+    risk_pct = st.number_input("Maximum capital risk per idea (%)", min_value=0.25, max_value=3.0, value=default_risk, step=0.25)
+    horizon = st.selectbox("Short-term holding horizon", horizon_options, index=horizon_index, format_func=lambda x: f"{x} trading sessions")
     st.caption("Trade sizing is the lower of capital affordability and the selected loss budget. Fees, slippage and market gaps are not included.")
     refresh = st.button("Refresh DSE data", use_container_width=True)
 if refresh:
