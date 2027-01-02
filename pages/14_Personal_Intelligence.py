@@ -215,6 +215,35 @@ with tabs[3]:
                 st.success("Source-stamped economic observation saved.")
             except Exception as exc:
                 st.error(str(exc))
+    st.markdown("#### Official Bangladesh macro-data sources")
+    st.markdown(
+        "- [Bangladesh Bank Open Data Initiative — Monthly Economic Trends and downloadable Excel](https://www.bb.org.bd/en/index.php/econdata)\n"
+        "- [Bangladesh Bank inflation statistics](https://www.bb.org.bd/en/index.php/econdata/inflation)\n"
+        "- [Bangladesh Bank National Summary Data Page (IMF SDDS)](https://www.bb.org.bd/econdata/nsdp/nsdp_bb.php)\n"
+        "- [Bangladesh Bureau of Statistics](https://bbs.gov.bd/)"
+    )
+    st.caption("Official source pages are linked directly. The app does not claim a live API connection to these sources. Import a reviewed CSV below to preserve the source, publication date and reference period.")
+    template = pd.DataFrame(columns=["indicator","value","unit","period","source","source_url","observed_on","notes"])
+    st.download_button("Download Macro Import CSV Template", template.to_csv(index=False).encode("utf-8"),
+                       file_name="invest_ai_macro_import_template.csv", mime="text/csv")
+    uploaded_macro = st.file_uploader("Import source-checked macro observations (CSV)", type=["csv"], key="macro_csv_upload")
+    if uploaded_macro is not None and st.button("Import Macro CSV", type="primary"):
+        try:
+            import_frame = pd.read_csv(uploaded_macro).fillna("")
+            required_columns = set(template.columns)
+            if not required_columns.issubset(set(import_frame.columns)):
+                st.error("CSV must contain: " + ", ".join(template.columns))
+            else:
+                imported, skipped = 0, 0
+                for row in import_frame.to_dict("records"):
+                    try:
+                        intel.save_economic_observation(row)
+                        imported += 1
+                    except Exception:
+                        skipped += 1
+                st.success(f"Imported {imported} observations; skipped {skipped} invalid rows.")
+        except Exception as exc:
+            st.error(f"Could not import CSV: {type(exc).__name__}: {exc}")
     observations = intel.list_economic_observations()
     if observations:
         st.markdown("#### Observation timeline")
