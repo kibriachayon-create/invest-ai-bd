@@ -17,10 +17,34 @@ def hide_sidebar():
     st.markdown(
         """
         <style>
-        [data-testid="stSidebar"], section[data-testid="stSidebar"] {
-            display: none !important; width: 0 !important;
+        /* Hide the complete Streamlit sidebar, including its navigation and controls. */
+        div[data-testid="stSidebar"],
+        section[data-testid="stSidebar"],
+        [data-testid="stSidebar"],
+        [data-testid="stSidebarContent"],
+        [data-testid="stSidebarNav"],
+        [data-testid="stSidebarUserContent"] {
+            display: none !important;
+            visibility: hidden !important;
+            width: 0 !important;
+            min-width: 0 !important;
+            max-width: 0 !important;
+            flex: 0 0 0 !important;
+            transform: translateX(-100%) !important;
         }
-        [data-testid="collapsedControl"], button[kind="header"] { display: none !important; }
+        [data-testid="stSidebarCollapseButton"],
+        [data-testid="collapsedControl"],
+        [data-testid="stSidebarCollapsedControl"],
+        header button[kind="header"] {
+            display: none !important;
+            visibility: hidden !important;
+        }
+        /* Let the main page use the full viewport after the sidebar is removed. */
+        [data-testid="stAppViewContainer"] > .main,
+        section.main {
+            margin-left: 0 !important;
+            width: 100% !important;
+        }
         [data-testid="stAppViewContainer"] .main .block-container {
             max-width: 1500px; padding-top: 1.35rem;
         }
