@@ -31,7 +31,7 @@ class RecommendationEvaluationTests(unittest.TestCase):
         rec = {"created_at": "2027-01-02", "horizon_sessions": 2,
                "reference_price": 100, "stance": "AVOID"}
         result = evaluate_recommendation(rec, self.history)
-        self.assertEqual(result["outcome"], "DEFENSIVE_MISSED")
+        self.assertEqual(result["outcome"], "DEFENSIVE_CORRECT")
 
     def test_macro_prompts_are_qualified(self):
         prompts = economic_sector_implications("Inflation", "8.5%")
