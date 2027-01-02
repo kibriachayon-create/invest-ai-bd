@@ -71,11 +71,11 @@ DEEPSEEK_API_KEY = "your-deepseek-key"
 GEMINI_API_KEY = "your-gemini-key"
 
 # Optional model overrides
-OPENAI_MODEL = "gpt-4o-mini"
-ANTHROPIC_MODEL = "claude-3-5-haiku-latest"
-XAI_MODEL = "grok-3-mini"
-DEEPSEEK_MODEL = "deepseek-chat"
-GEMINI_MODEL = "gemini-2.5-flash"
+OPENAI_MODEL = "gpt-6-luna"
+ANTHROPIC_MODEL = "claude-haiku-5-5"
+XAI_MODEL = "grok-4.7"
+DEEPSEEK_MODEL = "deepseek-v4-flash"
+GEMINI_MODEL = "gemini-3.8-flash"
 ```
 
 Never commit API keys to the repository.
