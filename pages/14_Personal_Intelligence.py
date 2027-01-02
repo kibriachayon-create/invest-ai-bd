@@ -21,7 +21,7 @@ st.title("Personal Investment Intelligence")
 st.caption("A private workspace for your investment mandate, evidence-led recommendations, Bangladesh macro observations and measurable learning.")
 
 profile = intel.load_profile()
-tabs = st.tabs(["My Investment Mandate", "Recommendation Journal", "Learning & Accuracy", "Economic Intelligence"])
+tabs = st.tabs(["My Investment Mandate", "Recommendation Journal", "Learning & Accuracy", "Economic Intelligence", "AI Assistant"])
 
 with tabs[0]:
     st.subheader("Investment profile")
@@ -182,3 +182,52 @@ with tabs[3]:
             st.markdown(f"- {prompt}")
     else:
         st.info("No economic observations saved. Add verified data with its source and reference period before using it in investment analysis.")
+
+
+with tabs[4]:
+    st.subheader("Portfolio-aware AI assistant")
+    st.caption("Ask about your DSE holdings, stock research, risk, Bangladesh banking/RMG sectors or macroeconomic concepts. AI answers are constrained to the context supplied and must not be treated as guaranteed forecasts.")
+    question = st.text_area("Your question", placeholder="Example: Review my portfolio concentration and explain which macro risks I should monitor.", height=120, key="personal_intelligence_question")
+    if st.button("Ask AI Assistant", type="primary", disabled=not question.strip()):
+        api_key = ""
+        try:
+            api_key = str(st.secrets.get("GROQ_API_KEY", "") or "").strip()
+        except Exception:
+            pass
+        import os
+        api_key = api_key or os.getenv("GROQ_API_KEY", "").strip()
+        if not api_key:
+            st.warning("GROQ_API_KEY is not configured. The portfolio, journal and deterministic research tools remain available; configure the key in Streamlit Secrets to enable this AI chat.")
+        else:
+            try:
+                from ai_context import enrich_prompt
+                from stock_helpers import call_provider
+                prices, market_status, market_info, feed_error = get_market_snapshot()
+                lookup = {}
+                if not prices.empty and "price_source" in prices:
+                    trusted = prices[prices["price_source"].eq("Current trade feed")]
+                    lookup = dict(zip(trusted["symbol"], trusted["ltp"]))
+                portfolio_context = enrich_prompt(question, lookup)
+                macro_rows = intel.list_economic_observations(limit=20)
+                macro_context = json.dumps(macro_rows, ensure_ascii=False, default=str)
+                prompt = (
+                    "You are the user's cautious Bangladesh DSE investment research assistant. "
+                    "Use the supplied portfolio and source-stamped macro observations. Never invent live prices, "
+                    "company disclosures, interest rates, inflation, FX values, news, targets or catalysts. "
+                    "Distinguish facts, assumptions and missing information. If current data is unavailable or stale, "
+                    "say so. Explain buy/hold/watch/avoid considerations, entry/target/risk only as scenarios, "
+                    "and never promise returns. This is decision support, not a personalised regulated financial service.\\n\\n"
+                    + portfolio_context + "\\n\\nMarket status: " + str(market_status)
+                    + "\\nMarket feed error: " + str(feed_error)
+                    + "\\nSource-stamped economic observations (may be manually entered): " + macro_context
+                )
+                with st.spinner("Reviewing your portfolio context and question..."):
+                    answer = call_provider("Groq", api_key, "openai/gpt-oss-120b", prompt, timeout=60)
+                st.session_state["personal_intelligence_answer"] = answer
+                st.session_state["personal_intelligence_answer_for"] = question
+            except Exception as exc:
+                st.error(f"AI provider request failed: {type(exc).__name__}: {exc}")
+    if st.session_state.get("personal_intelligence_answer"):
+        st.markdown("#### AI response")
+        st.markdown(st.session_state["personal_intelligence_answer"])
+        st.caption("Provider: Groq · openai/gpt-oss-120b. Verify material facts against DSE issuer disclosures and official Bangladesh Bank/BBS publications.")
