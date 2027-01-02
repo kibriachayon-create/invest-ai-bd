@@ -11,6 +11,20 @@ Bangladesh DSE research and portfolio dashboard built with Streamlit and BDShare
 - Stock Research (`pages/1_Stock_Research.py`): company details, chart, fundamentals, shareholding, news and on-demand AI advice.
 - Portfolio and watchlist tools with SQLite or configured PostgreSQL persistence.
 - AI Accuracy page evaluates only completed forward trading-session horizons; immature horizons remain pending.
+- Personal Intelligence (`pages/14_Personal_Intelligence.py`): saved investment mandate, portfolio-aware Groq assistant, holding-by-holding portfolio review, multi-stock technical/fundamental comparison, recommendation journal, multi-horizon outcome tracking and source-stamped Bangladesh macro observations.
+
+## Personal Intelligence workspace
+
+The new Personal Intelligence workspace is additive and uses the existing database connection (SQLite or PostgreSQL). It creates four additive tables: `investment_profile`, `recommendation_ledger`, `recommendation_outcomes` and `economic_observations`.
+
+- Investment mandate stores capital, risk preference, position-risk limit, short/long horizons and objective.
+- Portfolio review uses current-trade-feed prices only; missing prices remain missing. AI review is optional and requires `GROQ_API_KEY`.
+- Stock comparison evaluates up to five selected symbols with the existing technical and fundamental scoring engines. AI comparison is an evidence-constrained explanation, not a new numerical score.
+- Recommendation journal stores stance, strategy, horizon, reference price, scenario levels, confidence, thesis, risks, model and data-as-of date.
+- Learning evaluates each saved recommendation at 5/10/20/30/60 subsequent trading-session observations. Incomplete horizons remain pending. Results currently measure price return and positive-return frequency; benchmark-relative alpha, drawdown, risk-adjusted returns and probability calibration are not yet implemented.
+- Bangladesh economic observations are currently entered with a source organisation, reference period, observation date and optional URL. Sector implications are qualitative scenario prompts, not measured causal estimates. No live Bangladesh Bank/BBS/EPB feed is claimed.
+
+Existing databases are migrated additively when the workspace is opened; existing portfolio and transaction tables are not replaced. Back up persistent databases before deploying schema changes.
 
 ## Combined Top 10 methodology
 
