@@ -76,7 +76,7 @@ ANTHROPIC_MODEL = "claude-3-5-haiku-latest"
 XAI_MODEL = "grok-3-mini"
 DEEPSEEK_MODEL = "deepseek-chat"
 GEMINI_MODEL = "gemini-2.5-flash"
-
+```
 
 Never commit API keys to the repository.
 
