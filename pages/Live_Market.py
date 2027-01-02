@@ -1,12 +1,17 @@
 import streamlit as st
+from datetime import datetime
 from navigation import render_page_header
-from common import get_market_snapshot
+from common import get_market_snapshot, DHAKA
 render_page_header()
 st.title("📈 Live DSE Market")
 st.caption("Source-reported BDShare/DSE feed. Retrieval time is not proof of trade timestamp.")
 if st.button("Refresh market data"): st.cache_data.clear()
 with st.spinner("Loading DSE market feeds..."):
     prices, status, info, err = get_market_snapshot()
+st.caption(
+    f"Feed retrieved at {datetime.now(DHAKA).strftime('%d %b %Y, %I:%M:%S %p')} Dhaka time. "
+    "This retrieval timestamp is not the exchange's last-trade date."
+)
 st.metric("Market status", status)
 if err: st.error(err)
 if prices.empty: st.warning("No live prices returned by BDShare at this time.")
