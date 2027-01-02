@@ -85,7 +85,7 @@ with tabs[0]:
                     "and what issuer disclosures or price evidence would change the view. Do not invent fundamentals, news, targets or catalysts. "
                     "If a price is missing, explicitly say so. Consider this investment mandate: "
                     + json.dumps(mandate, ensure_ascii=False)
-                    + "\\n\\n" + build_portfolio_context(price_lookup)
+                    + "\n\n" + build_portfolio_context(price_lookup)
                 )
                 with st.spinner("Preparing portfolio risk and holding review..."):
                     review = call_provider("Groq", api_key, "openai/gpt-oss-120b", prompt, timeout=60)
@@ -248,10 +248,10 @@ with tabs[4]:
                     "company disclosures, interest rates, inflation, FX values, news, targets or catalysts. "
                     "Distinguish facts, assumptions and missing information. If current data is unavailable or stale, "
                     "say so. Explain buy/hold/watch/avoid considerations, entry/target/risk only as scenarios, "
-                    "and never promise returns. This is decision support, not a personalised regulated financial service.\\n\\n"
-                    + portfolio_context + "\\n\\nMarket status: " + str(market_status)
-                    + "\\nMarket feed error: " + str(feed_error)
-                    + "\\nSource-stamped economic observations (may be manually entered): " + macro_context
+                    "and never promise returns. This is decision support, not a personalised regulated financial service.\n\n"
+                    + portfolio_context + "\n\nMarket status: " + str(market_status)
+                    + "\nMarket feed error: " + str(feed_error)
+                    + "\nSource-stamped economic observations (may be manually entered): " + macro_context
                 )
                 with st.spinner("Reviewing your portfolio context and question..."):
                     answer = call_provider("Groq", api_key, "openai/gpt-oss-120b", prompt, timeout=60)
