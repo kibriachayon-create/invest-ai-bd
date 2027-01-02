@@ -202,14 +202,20 @@ with tabs[2]:
     outcomes = intel.outcome_summary()
     if outcomes:
         frame = pd.DataFrame(outcomes)
-        frame["win_rate_pct"] = (frame["positive_count"] / frame["evaluated"] * 100).round(1)
+        frame["positive_return_rate_pct"] = (frame["positive_count"] / frame["evaluated"] * 100).round(1)
+        frame["directional_accuracy_pct"] = (
+            frame["correct_count"] / frame["scored_count"].replace(0, np.nan) * 100
+        ).round(1)
         frame = frame.rename(columns={
             "strategy":"Strategy", "model_name":"Model", "horizon_sessions":"Horizon (Sessions)",
-            "evaluated":"Evaluated", "avg_return":"Average Return (%)",
+            "evaluated":"Evaluated", "scored_count":"Directional Calls Scored",
+            "avg_return":"Average Return (%)",
             "avg_benchmark_return":"Average DSEX Return (%)", "avg_excess_return":"Average Excess Return (%)",
             "avg_max_drawdown":"Average Max Drawdown (%)",
             "avg_annualized_volatility":"Annualised Volatility (%)",
-            "avg_sharpe_ratio":"Average Sharpe Proxy", "win_rate_pct":"Positive Return Rate (%)"
+            "avg_sharpe_ratio":"Average Sharpe Proxy",
+            "positive_return_rate_pct":"Positive Return Rate (%)",
+            "directional_accuracy_pct":"Directional Accuracy (%)"
         })
         st.dataframe(frame, use_container_width=True, hide_index=True)
         st.caption("Metrics include average stock return, DSEX return where available, excess return, maximum drawdown, annualised volatility and a Sharpe-style proxy. Results are descriptive; they are not calibrated forecasts.")
