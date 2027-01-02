@@ -149,5 +149,5 @@ def render_dashboard_navigation():
     st.caption("Choose a workspace. All existing research and portfolio pages remain available.")
     _render_link_group("My Investment", PAGES[:3], columns=3)
     _render_link_group("Research & Discovery", PAGES[3:5], columns=2)
-    _render_link_group("AI Advisory", PAGES[5:7], columns=2)
-    _render_link_group("Market Intelligence", PAGES[7:9], columns=2)
+    _render_link_group("AI Advisory", PAGES[5:8], columns=2)
+    _render_link_group("Market Intelligence", PAGES[8:10], columns=2)
