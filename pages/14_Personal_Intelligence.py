@@ -582,7 +582,7 @@ with tabs[5]:
                                               "parsed_predictions": len(parsed)}
                             for item in parsed:
                                 prediction_rows.append({
-                                    "model": label, "rank": item["rank"],
+                                    "model": f"{label} ({model})", "rank": item["rank"],
                                     "symbol": item["symbol"], "remark": item["remark"]
                                 })
                         except Exception as exc:
