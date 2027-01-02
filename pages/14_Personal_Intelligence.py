@@ -557,6 +557,4 @@ with tabs[5]:
                         if result.get("model"):
                             st.caption(f"Model: {result['model']}")
                         st.markdown(result.get("text", ""))
-            if st.session_state.get("intelligence_comparison_ai"):
-                st.markdown("#### AI Comparative Assessment")
-                st.markdown(st.session_state["intelligence_comparison_ai"])
+
