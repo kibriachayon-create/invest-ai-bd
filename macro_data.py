@@ -68,31 +68,39 @@ def _select_relevant_table(tables: list[pd.DataFrame], keywords: tuple[str, ...]
     return ranked[0][1] if ranked and ranked[0][0] > 0 else tables[-1]
 
 
-def fetch_official_macro_data(timeout: int = 20) -> dict:
-    """Fetch latest visible tables from Bangladesh Bank pages; each source fails independently."""
-    results = {}
+def _fetch_one(name: str, config: dict, timeout: int, headers: dict, fetched_at: str) -> dict:
+    try:
+        response = requests.get(config["url"], headers=headers, timeout=timeout)
+        response.raise_for_status()
+        tables = parse_html_tables(response.text)
+        selected = _select_relevant_table(tables, config["keywords"])
+        if selected is None:
+            raise ValueError("No data table found on the official page.")
+        return {
+            "status": "LIVE_SOURCE",
+            "url": config["url"],
+            "fetched_at": fetched_at,
+            "table": selected,
+            "tables_found": len(tables),
+        }
+    except Exception as exc:
+        return {
+            "status": "UNAVAILABLE",
+            "url": config["url"],
+            "fetched_at": fetched_at,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+
+def fetch_official_macro_data(timeout: int = 12) -> dict:
+    """Fetch latest visible tables concurrently; each source fails independently."""
+    from concurrent.futures import ThreadPoolExecutor
+
     headers = {"User-Agent": "INVEST-AI-BD/5.0 (personal research dashboard)"}
     fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    for name, config in SOURCES.items():
-        try:
-            response = requests.get(config["url"], headers=headers, timeout=timeout)
-            response.raise_for_status()
-            tables = parse_html_tables(response.text)
-            selected = _select_relevant_table(tables, config["keywords"])
-            if selected is None:
-                raise ValueError("No data table found on the official page.")
-            results[name] = {
-                "status": "LIVE_SOURCE",
-                "url": config["url"],
-                "fetched_at": fetched_at,
-                "table": selected,
-                "tables_found": len(tables),
-            }
-        except Exception as exc:
-            results[name] = {
-                "status": "UNAVAILABLE",
-                "url": config["url"],
-                "fetched_at": fetched_at,
-                "error": f"{type(exc).__name__}: {exc}",
-            }
-    return results
+    with ThreadPoolExecutor(max_workers=min(5, len(SOURCES))) as pool:
+        futures = {
+            name: pool.submit(_fetch_one, name, config, timeout, headers, fetched_at)
+            for name, config in SOURCES.items()
+        }
+        return {name: futures[name].result() for name in SOURCES}
