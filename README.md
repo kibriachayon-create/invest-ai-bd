@@ -17,13 +17,13 @@ Bangladesh DSE research and portfolio dashboard built with Streamlit and BDShare
 
 The new Personal Intelligence workspace is additive and uses the existing database connection (SQLite or PostgreSQL). It creates four additive tables: `investment_profile`, `recommendation_ledger`, `recommendation_outcomes` and `economic_observations`.
 
-- Investment mandate stores capital, risk preference, position-risk limit, short/long horizons and objective.
+- Investment mandate stores capital, risk preference, position-risk limit, short/long horizons and objective. The existing Financial Advisor pre-fills its capital, risk and short-term horizon controls from this saved profile.
 - Portfolio review uses current-trade-feed prices only; missing prices remain missing. AI review is optional and requires `GROQ_API_KEY`.
 - Stock comparison evaluates up to five selected symbols with the existing technical and fundamental scoring engines. AI comparison is an evidence-constrained explanation, not a new numerical score.
 - Recommendation journal stores stance, strategy, horizon, reference price, scenario levels, confidence, thesis, risks, model and data-as-of date.
 - Learning evaluates each saved recommendation at 5/10/20/30/60 subsequent trading-session observations. Incomplete horizons remain pending. It records stock return, optional DSEX benchmark return, excess return, maximum drawdown, annualised volatility and a Sharpe-style proxy. These metrics are descriptive and sample-size dependent, not validated forecasts.
 - Bangladesh economic observations can be entered individually or imported from a source-checked CSV. The workspace links to Bangladesh Bank's Open Data Initiative and BBS publications; it does not claim an unattended live API feed. Sector implications are qualitative scenario prompts, not measured causal estimates.
-- Five-provider AI comparison supports ChatGPT/OpenAI, Claude/Anthropic, Grok/xAI, DeepSeek and Gemini. Each provider requires its own API key; unavailable providers are clearly marked, and ChatGPT's final synthesis runs only when the OpenAI call succeeds.
+- Five-provider AI comparison supports ChatGPT/OpenAI, Claude/Anthropic, Grok/xAI, DeepSeek and Gemini. Each provider requires its own API key; unavailable providers are clearly marked, and ChatGPT's final synthesis runs only when the OpenAI call succeeds. Structured stock predictions from the five-model stock comparison are validated against the selected DSE symbols and saved to the existing AI Accuracy history.
 
 Existing databases are migrated additively when the workspace is opened; existing portfolio and transaction tables are not replaced. Back up persistent databases before deploying schema changes.
 
