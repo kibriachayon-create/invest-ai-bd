@@ -295,6 +295,7 @@ with tabs[4]:
                     trusted = prices[prices["price_source"].eq("Current trade feed")]
                     lookup = dict(zip(trusted["symbol"], trusted["ltp"]))
                 portfolio_context = enrich_prompt(question, lookup)
+                mandate_context = json.dumps(intel.load_profile(), ensure_ascii=False)
                 macro_rows = intel.list_economic_observations(limit=20)
                 macro_context = json.dumps(macro_rows, ensure_ascii=False, default=str)
                 prompt = (
@@ -304,7 +305,8 @@ with tabs[4]:
                     "Distinguish facts, assumptions and missing information. If current data is unavailable or stale, "
                     "say so. Explain buy/hold/watch/avoid considerations, entry/target/risk only as scenarios, "
                     "and never promise returns. This is decision support, not a personalised regulated financial service.\n\n"
-                    + portfolio_context + "\n\nMarket status: " + str(market_status)
+                    + portfolio_context + "\n\nSaved investment mandate: " + mandate_context
+                    + "\n\nMarket status: " + str(market_status)
                     + "\nMarket feed error: " + str(feed_error)
                     + "\nSource-stamped economic observations (may be manually entered): " + macro_context
                 )
@@ -340,13 +342,15 @@ with tabs[4]:
             trusted_lookup = dict(zip(trusted["symbol"], trusted["ltp"]))
         from ai_context import enrich_prompt
         context = enrich_prompt(question, trusted_lookup)
+        mandate_context = json.dumps(intel.load_profile(), ensure_ascii=False)
         compare_prompt = (
             "You are an independent Bangladesh DSE investment research analyst. Use only supplied context. "
             "Separate verified facts, assumptions and unknowns. Explain short-term and long-term perspectives, "
             "buy/hold/watch/avoid factors, valuation or risk only where evidence exists. Never invent live data, "
             "news, company disclosures, catalysts, entry levels or targets. If evidence is insufficient, say so. "
             "Do not guarantee returns or present this as a trade instruction.\n\n"
-            + context + "\n\nMarket status: " + str(market_status)
+            + context + "\n\nSaved investment mandate: " + mandate_context
+            + "\n\nMarket status: " + str(market_status)
             + "\nMarket feed issue: " + str(feed_error)
             + "\nSource-stamped macro observations: " + json.dumps(macro_rows, ensure_ascii=False, default=str)
         )
@@ -495,7 +499,8 @@ with tabs[5]:
                     '{"predictions":[{"symbol":"EXACT_SYMBOL_FROM_TABLE","rank":1,"stance":"BUY|HOLD|WATCH|AVOID|REDUCE|SELL","reason":"brief evidence-based reason"}]}. '
                     "Include only symbols in the supplied table; rank all selected symbols from strongest research case to weakest. "
                     "This is a research ranking, not an instruction to trade.\n\n"
-                    + frame.to_json(orient="records", force_ascii=False)
+                    + "\n\nSaved investment mandate: " + json.dumps(intel.load_profile(), ensure_ascii=False)
+                    + "\n\n" + frame.to_json(orient="records", force_ascii=False)
                 )
                 results, prediction_rows = {}, []
                 progress = st.progress(0)
