@@ -294,4 +294,36 @@ def call_provider(provider, api_key, model, prompt, timeout=60):
         response.raise_for_status()
         payload = response.json()
         return payload["candidates"][0]["content"]["parts"][0]["text"]
+    if provider_name == "anthropic":
+        import requests
+        response = requests.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01",
+                     "content-type": "application/json"},
+            json={"model": model, "max_tokens": 1800, "temperature": 0.2,
+                  "messages": [{"role": "user", "content": str(prompt)}]},
+            timeout=timeout,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        return "\n".join(x.get("text", "") for x in payload.get("content", []) if x.get("type") == "text")
+    compatible = {
+        "openai": "https://api.openai.com/v1/chat/completions",
+        "xai": "https://api.x.ai/v1/chat/completions",
+        "deepseek": "https://api.deepseek.com/chat/completions",
+    }
+    if provider_name in compatible:
+        import requests
+        response = requests.post(
+            compatible[provider_name],
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={"model": model, "temperature": 0.2, "messages": [
+                {"role": "system", "content": "You are a cautious Bangladesh equity research assistant. Use only supplied evidence and state uncertainty."},
+                {"role": "user", "content": str(prompt)},
+            ]},
+            timeout=timeout,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        return payload["choices"][0]["message"]["content"] or ""
     raise ValueError(f"Unsupported AI provider: {provider}")
