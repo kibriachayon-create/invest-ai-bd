@@ -385,6 +385,6 @@ def extract_structured_predictions(response_text: str, allowed_symbols) -> list[
         if stance not in {"BUY", "HOLD", "WATCH", "AVOID", "REDUCE", "SELL"}:
             stance = "WATCH"
         remark = str(item.get("reason", item.get("remark", "")))[:300]
-        output.append({"symbol": symbol, "rank": rank, "remark": f"{stance}: {remark}"})
+        output.append({"symbol": symbol, "rank": rank, "stance": stance, "remark": f"{stance}: {remark}"})
         seen.add(symbol)
     return output
