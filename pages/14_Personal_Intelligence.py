@@ -250,6 +250,8 @@ with tabs[3]:
         "- [Foreign exchange reserves](https://www.bb.org.bd/en/index.php/econdata/intreserve)\n"
         "- [Remittance inflows](https://www.bb.org.bd/en/index.php/econdata/wageremitance)\n"
         "- [Interest rates](https://www.bb.org.bd/en/index.php/econdata/intrate)\n"
+        "- [Export receipts data](https://www.bb.org.bd/en/index.php/econdata/exprtindex)\n"
+        "- [Import payments data](https://www.bb.org.bd/en/index.php/econdata/imprtindex)\n"
         "- [Bangladesh Bank National Summary Data Page (IMF SDDS)](https://www.bb.org.bd/econdata/nsdp/nsdp_bb.php)\n"
         "- [Bangladesh Bureau of Statistics](https://bbs.gov.bd/)"
     )
