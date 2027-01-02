@@ -111,16 +111,35 @@ with tab_short:
         for i, sym in enumerate(scan_symbols):
             status.write(f"Analysing {sym} · {i + 1}/{len(scan_symbols)}")
             hist, err = get_history(sym, 550)
-            if hist is None or hist.empty:
-                failures.append({"Symbol": sym, "Issue": err or "Historical data unavailable"})
+            if hist is None or hist.empty or "date" not in hist.columns or "close" not in hist.columns:
+                failures.append({"Symbol": sym, "Issue": err or "Historical OHLC data unavailable"})
             else:
-                plan = score_short_term(hist)
-                if plan:
-                    plan["Symbol"] = sym
-                    plan["Latest history date"] = pd.to_datetime(hist.date.iloc[-1]).date() if "date" in hist else "Unknown"
-                    rows.append(plan)
+                hist = hist.copy()
+                hist["date"] = pd.to_datetime(hist["date"], errors="coerce")
+                hist["close"] = pd.to_numeric(hist["close"], errors="coerce")
+                hist = hist.dropna(subset=["date", "close"])
+                hist = hist[hist["close"].gt(0)].sort_values("date")
+                if hist.empty:
+                    failures.append({"Symbol": sym, "Issue": "No valid dated positive closing prices"})
                 else:
-                    failures.append({"Symbol": sym, "Issue": "Insufficient technical history"})
+                    latest_history_date = hist["date"].max().normalize()
+                    today_dhaka = pd.Timestamp.now(tz="Asia/Dhaka").tz_localize(None).normalize()
+                    history_age = (today_dhaka - latest_history_date).days
+                    if latest_history_date > today_dhaka:
+                        failures.append({"Symbol": sym, "Issue": "Future-dated history excluded"})
+                    elif history_age > 5:
+                        failures.append({"Symbol": sym, "Issue": f"Stale history ({history_age} days; maximum 5)"})
+                    elif len(hist) < 20:
+                        failures.append({"Symbol": sym, "Issue": "Insufficient technical history"})
+                    else:
+                        plan = score_short_term(hist)
+                        if plan:
+                            plan["Symbol"] = sym
+                            plan["Latest history date"] = latest_history_date.date()
+                            plan["History age (days)"] = history_age
+                            rows.append(plan)
+                        else:
+                            failures.append({"Symbol": sym, "Issue": "Insufficient technical indicators"})
             progress.progress((i + 1) / max(len(scan_symbols), 1))
         status.empty(); progress.empty()
         result = pd.DataFrame(rows)
