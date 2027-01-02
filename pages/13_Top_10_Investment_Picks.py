@@ -4,15 +4,18 @@ import json
 import uuid
 import pandas as pd
 import streamlit as st
+from navigation import render_page_header
 from investment_scan import run_full_scan
 from scan_store import latest_scan, scan_history, save_explanations, latest_incomplete_scan_job
 from ai_explanations import explain_candidates
 
 st.set_page_config(page_title="Top 10 Investment Picks | INVEST-AI BD",page_icon="🏆",layout="wide")
+
+render_page_header()
 st.title("🏆 Investment Intelligence")
 st.caption("Three independent research lists plus a coverage-controlled combined shortlist. Deterministic calculations rank stocks; AI explains evidence only.")
 
-with st.sidebar:
+with st.expander("Scan configuration", expanded=False):
     st.subheader("Scan configuration")
     coverage=st.slider("Minimum fundamental coverage (%)",50,100,70,5)
     min_liquidity=st.number_input("Minimum median daily value proxy (BDT)",min_value=0,step=100000,value=0,
