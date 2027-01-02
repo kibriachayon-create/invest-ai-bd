@@ -154,7 +154,7 @@ with tabs[2]:
     if st.button("Evaluate Due Recommendations", type="primary", disabled=not records):
         done, pending, errors = 0, 0, []
         benchmark_history, benchmark_error = get_history("DSEX", days=900)
-        if benchmark_error:
+        if benchmark_error or benchmark_history is None or benchmark_history.empty:
             benchmark_history = None
         progress = st.progress(0)
         for idx, rec in enumerate(records):
