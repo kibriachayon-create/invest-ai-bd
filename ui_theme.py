@@ -1,61 +1,100 @@
-"""Shared INVEST-AI BD visual system and compact workspace navigation."""
+"""INVEST-AI BD shared responsive visual system and navigation."""
 import streamlit as st
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-def render_shell(active="Overview"):
-    st.markdown("""
-    <style>
-    :root { color-scheme: dark; }
-    .stApp { background: #070b12; color: #e8eef7; }
-    [data-testid="stHeader"] { background: rgba(7,11,18,.92); border-bottom: 1px solid #182333; }
-    [data-testid="stSidebar"] { background: #0b1220; border-right: 1px solid #1d2a3b; }
-    [data-testid="stSidebar"] > div { padding-top: 1rem; }
-    [data-testid="stMetric"] { background: linear-gradient(145deg,#111d2d,#0d1725); border: 1px solid #23364d; border-radius: 14px; padding: 12px 14px; }
-    [data-testid="stMetricLabel"] { color: #9fb0c4; }
-    [data-testid="stMetricValue"] { color: #f4f8ff; }
-    [data-testid="stExpander"], [data-testid="stDataFrame"] { border: 1px solid #23364d; border-radius: 12px; }
-    div.stButton > button, div.stDownloadButton > button { border-radius: 10px; min-height: 42px; }
-    div[data-testid="stTextInput"] input, div[data-testid="stNumberInput"] input, div[data-testid="stSelectbox"] div { border-radius: 9px; }
-    h1,h2,h3 { letter-spacing: -.025em; }
-    .ww-brand { padding: 12px 12px 14px; border: 1px solid #23364d; border-radius: 14px; background: linear-gradient(135deg,#13243a,#0b1524); margin-bottom: 12px; }
-    .ww-brand strong { font-size: 18px; color: #f3f7ff; }
-    .ww-brand span { color: #8ca8c8; font-size: 11px; letter-spacing: .12em; }
-    .ww-section { color:#7893b2; font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; margin: 12px 0 4px; }
-    @media (max-width: 768px) {
-      .block-container { padding: 1rem .75rem 4rem !important; }
-      [data-testid="stMetric"] { padding: 9px !important; }
-      [data-testid="stMetricValue"] { font-size: 1.25rem !important; }
-      h1 { font-size: 1.65rem !important; }
-      h2 { font-size: 1.3rem !important; }
-      [data-testid="stDataFrame"] { overflow-x: auto; }
-      [data-testid="stSidebar"] { min-width: 80vw; }
+DHAKA = ZoneInfo("Asia/Dhaka")
+
+def render_shell(active="Dashboard"):
+    if "invest_theme" not in st.session_state:
+        st.session_state["invest_theme"] = "Light"
+    with st.sidebar:
+        st.markdown(
+            '<div class="ww-brand"><div class="ww-mark">◈</div><div><strong>INVEST-AI BD</strong><span>PERSONAL DSE INTELLIGENCE</span></div></div>',
+            unsafe_allow_html=True,
+        )
+        st.caption("YOUR INVESTMENT WORKSPACE")
+        theme = st.radio("Appearance", ["Light", "Dark"], horizontal=True,
+                         index=0 if st.session_state["invest_theme"] == "Light" else 1,
+                         label_visibility="collapsed")
+        st.session_state["invest_theme"] = theme
+    dark = st.session_state["invest_theme"] == "Dark"
+    p = {
+        "bg": "#0b1220" if dark else "#f4f7fb",
+        "surface": "#111c2e" if dark else "#ffffff",
+        "surface2": "#17243a" if dark else "#f0f5fb",
+        "text": "#e8eef8" if dark else "#17263b",
+        "muted": "#9aabc2" if dark else "#62748a",
+        "border": "#293a52" if dark else "#dce5ef",
+        "accent": "#56a6ff",
+        "sidebar": "#0d1728" if dark else "#ffffff",
     }
+    st.markdown(f"""
+    <style>
+    :root {{ color-scheme: {'dark' if dark else 'light'}; }}
+    .stApp {{ background:{p['bg']}; color:{p['text']}; }}
+    [data-testid="stHeader"] {{ background:{p['bg']}; }}
+    [data-testid="stSidebar"] {{ background:{p['sidebar']}; border-right:1px solid {p['border']}; }}
+    [data-testid="stSidebar"] > div {{ padding-top:1rem; }}
+    .block-container {{ max-width:1440px; padding-top:1.6rem; padding-bottom:3rem; }}
+    h1,h2,h3 {{ color:{p['text']}; letter-spacing:-.025em; }}
+    p, label, [data-testid="stMarkdownContainer"] {{ color:{p['text']}; }}
+    [data-testid="stCaptionContainer"] {{ color:{p['muted']}; }}
+    [data-testid="stMetric"] {{ background:{p['surface']}; border:1px solid {p['border']}; border-radius:15px; padding:14px 16px; }}
+    [data-testid="stMetricLabel"] {{ color:{p['muted']}; }}
+    [data-testid="stMetricValue"] {{ color:{p['text']}; }}
+    [data-testid="stExpander"], [data-testid="stDataFrame"] {{ border:1px solid {p['border']}; border-radius:13px; }}
+    div.stButton > button, div.stDownloadButton > button, [data-testid="stPageLink"] a {{
+      border-radius:11px; min-height:42px; font-weight:600;
+    }}
+    [data-testid="stPageLink"] a {{ border:1px solid {p['border']}; background:{p['surface']}; }}
+    .ww-brand {{ display:flex; align-items:center; gap:11px; padding:13px 10px 17px; }}
+    .ww-mark {{ display:grid; place-items:center; width:39px; height:39px; border-radius:12px; background:linear-gradient(135deg,#147de0,#48b6d9); color:white; font-size:23px; }}
+    .ww-brand strong {{ display:block; color:{p['text']}; font-size:16px; letter-spacing:-.4px; }}
+    .ww-brand span {{ display:block; color:{p['muted']}; font-size:9px; letter-spacing:1.1px; margin-top:3px; }}
+    .ww-nav-label {{ color:{p['muted']}; font-size:10px; font-weight:800; letter-spacing:1.4px; margin:15px 0 5px; }}
+    .ww-hero {{ background:linear-gradient(115deg,#102d50,#145b8b 62%,#1686a5); color:#fff; border-radius:20px; padding:25px 27px; margin:6px 0 20px; }}
+    .ww-hero h2 {{ color:#fff; margin:0 0 6px; font-size:27px; }}
+    .ww-hero p {{ color:#d8eaff; margin:0; }}
+    .ww-card {{ background:{p['surface']}; border:1px solid {p['border']}; border-radius:16px; padding:17px; min-height:140px; }}
+    .ww-card h3 {{ margin:5px 0 7px; font-size:17px; }}
+    .ww-card p {{ color:{p['muted']}; font-size:13px; }}
+    @media(max-width:768px) {{
+      .block-container {{ padding:1rem .8rem 3rem !important; }}
+      .ww-hero {{ padding:20px 18px; border-radius:16px; }}
+      .ww-hero h2 {{ font-size:22px; }}
+      [data-testid="stMetric"] {{ padding:9px !important; }}
+      [data-testid="stMetricValue"] {{ font-size:1.15rem !important; }}
+      h1 {{ font-size:1.7rem !important; }}
+      h2 {{ font-size:1.35rem !important; }}
+      [data-testid="stDataFrame"] {{ overflow-x:auto; }}
+    }}
     </style>
     """, unsafe_allow_html=True)
     with st.sidebar:
-        st.markdown('<div class="ww-brand"><strong>◈ INVEST-AI BD</strong><br><span>DSE RESEARCH TERMINAL · 4.10</span></div>', unsafe_allow_html=True)
-        st.markdown('<div class="ww-section">Workspace</div>', unsafe_allow_html=True)
+        st.markdown('<div class="ww-nav-label">MAIN WORKSPACE</div>', unsafe_allow_html=True)
         links = [
-            ("app.py","Overview","🏠"),
-            ("pages/12_Market_Intelligence.py","Charts & Market","📈"),
-            ("pages/1_Stock_Research.py","Stock Research","🔎"),
-            ("pages/13_Top_10_Investment_Picks.py","Top 10 Picks","🏆"),
-            ("pages/11_Financial_Advisor.py","Investment Advisor","🧭"),
-            ("pages/14_AI_Financial_Assistant.py","AI Financial Desk","✦"),
-            ("pages/15_Institutional_Movements.py","Shareholding Flows","🏦"),
-            ("pages/16_Portfolio_Advisor.py","Portfolio Manager","💼"),
-            ("pages/04_Watchlist.py","Watchlist","☆"),
-            ("pages/10_AI_Accuracy.py","AI Accuracy","◎"),
+            ("app.py", "Dashboard", "🏠"),
+            ("pages/13_Top_10_Investment_Picks.py", "Investment Ideas", "✦"),
+            ("pages/16_Portfolio_Advisor.py", "Portfolio", "▣"),
+            ("pages/12_Market_Intelligence.py", "Economic Intelligence", "◫"),
+            ("pages/14_AI_Financial_Assistant.py", "AI Assistant", "✧"),
         ]
-        for path,label,icon in links:
-            # Keep page rendering resilient if hosted Streamlit cannot resolve
-            # a page_link during multipage startup.
-            try:
+        for path, label, icon in links:
+            if label == active:
+                st.markdown(f'<div style="padding:9px 11px;border-radius:10px;background:{p["surface2"]};border:1px solid {p["border"]};font-weight:700;margin:3px 0;">{icon} &nbsp; {label}</div>', unsafe_allow_html=True)
+            else:
                 st.page_link(path, label=label, icon=icon)
-            except Exception:
-                if st.button(f"{icon}  {label}", key=f"nav_{path}", use_container_width=True):
-                    try:
-                        st.switch_page(path)
-                    except Exception as exc:
-                        st.error(f"Unable to open {label}: {exc}")
+        with st.expander("More Research Tools"):
+            extras = [
+                ("pages/1_Stock_Research.py","Stock Research","🔎"),
+                ("pages/11_Financial_Advisor.py","Investment Advisor","🧭"),
+                ("pages/15_Institutional_Movements.py","Shareholding Flows","🏦"),
+                ("pages/04_Watchlist.py","Watchlist","☆"),
+                ("pages/10_AI_Accuracy.py","AI Accuracy","◎"),
+            ]
+            for path,label,icon in extras:
+                st.page_link(path,label=label,icon=icon)
         st.divider()
-        st.caption("Bangladesh equity research · BDT")
+        st.caption("Private workspace · BDT · Bangladesh")
+        st.caption("Developer: KIBRIA")
