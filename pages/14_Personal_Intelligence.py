@@ -170,7 +170,7 @@ with tabs[1]:
 
 with tabs[2]:
     st.subheader("Historical learning and model scorecard")
-    st.caption("The evaluator uses trading-session observations, not calendar-day approximations. Incomplete horizons remain pending. Past results do not guarantee future performance. Sharpe-style figures are sample-based estimates, not audited portfolio statistics.")
+    st.caption("The evaluator uses trading-session observations, not calendar-day approximations. It tests 5/10/20/30/60/90/120/180/250-session horizons. Incomplete horizons remain pending. Past results do not guarantee future performance. Sharpe-style figures are sample-based estimates, not audited portfolio statistics.")
     records = intel.list_recommendations()
     if st.button("Evaluate Due Recommendations", type="primary", disabled=not records):
         done, pending, errors = 0, 0, []
