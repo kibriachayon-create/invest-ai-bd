@@ -6,6 +6,10 @@ render_page_header()
 st.title("⭐ Watchlist & Price Alerts")
 st.caption("Watchlist and alert thresholds are stored in this browser session only; they are not yet persisted across devices.")
 prices,_,_,err=get_market_snapshot()
+if prices is not None and not prices.empty and "price_source" in prices.columns:
+    prices=prices[prices["price_source"].astype(str).str.lower().eq("current trade feed")].copy()
+if prices is None or prices.empty:
+    st.warning("No verified current-trade prices are available. Watchlist price marks are temporarily unavailable.")
 if "watch_symbols" not in st.session_state: st.session_state.watch_symbols=[]
 if "watch_alerts" not in st.session_state: st.session_state.watch_alerts={}
 all_symbols=sorted(prices.symbol.dropna().astype(str).unique()) if not prices.empty and "symbol" in prices else []
