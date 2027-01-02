@@ -580,6 +580,7 @@ with tabs[5]:
                     "Include only symbols in the supplied table; rank all selected symbols from strongest research case to weakest. "
                     "This is a research ranking, not an instruction to trade.\n\n"
                     + "\n\nSaved investment mandate: " + json.dumps(intel.load_profile(), ensure_ascii=False)
+                    + "\n\nPersonal trading history: " + json.dumps(intel.personal_trading_summary(), ensure_ascii=False, default=str)
                     + "\n\n" + frame.to_json(orient="records", force_ascii=False)
                 )
                 results, prediction_rows = {}, []
