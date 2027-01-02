@@ -236,3 +236,49 @@ def outcome_summary() -> list[dict]:
             GROUP BY r.strategy,r.model_name,o.horizon_sessions
             ORDER BY r.strategy,r.model_name,o.horizon_sessions"""
         ).fetchall()
+
+
+def economic_sector_implications(indicator: str, value: str) -> list[str]:
+    """Conservative scenario prompts; these are not measured causal estimates."""
+    name = str(indicator).lower()
+    implications = {
+        "policy rate": [
+            "Higher policy rates can raise funding costs and pressure leveraged borrowers; assess bank asset quality and borrower repayment capacity.",
+            "Deposit repricing and lending spreads may affect bank profitability differently; verify each bank's reported net interest margin.",
+            "Higher discount rates can weigh on equity valuations; compare earnings growth with the cost of capital.",
+        ],
+        "inflation": [
+            "Persistent inflation can pressure household purchasing power and consumer-facing margins.",
+            "RMG manufacturers may face wage, utility and input-cost pressure; export pricing power and order visibility matter.",
+            "Banks may see higher nominal credit demand but also greater borrower stress; monitor classified loans and provisioning.",
+        ],
+        "usd/bdt exchange rate": [
+            "A weaker taka may increase imported raw-material and energy costs for import-dependent businesses.",
+            "Exporters and remittance-linked businesses may benefit from conversion effects, but imported inputs and foreign-currency liabilities can offset gains.",
+            "Review each issuer's disclosed foreign-currency exposure; do not assume all exporters benefit equally.",
+        ],
+        "foreign exchange reserves": [
+            "Reserve pressure can affect import settlement confidence and foreign-currency liquidity conditions.",
+            "Import-dependent manufacturers may face supply-chain or working-capital uncertainty if access to foreign currency tightens.",
+            "Monitor policy responses and company disclosures before translating reserve movements into an equity view.",
+        ],
+        "export earnings": [
+            "Export growth can support order visibility and capacity utilisation in export-oriented sectors such as RMG.",
+            "Check product mix, buyer concentration, margins and shipment data; aggregate export growth does not guarantee issuer-level earnings growth.",
+        ],
+        "remittance": [
+            "Higher remittance inflows can support household consumption and foreign-currency supply.",
+            "Potential beneficiaries across consumption and financial services require confirmation from company-level revenue and balance-sheet data.",
+        ],
+        "gdp growth": [
+            "Growth can support demand and credit expansion, but benefits differ by sector and company balance-sheet strength.",
+            "Compare reported earnings growth and cash generation with the macro growth narrative.",
+        ],
+    }
+    for key, prompts in implications.items():
+        if key in name:
+            return prompts
+    return [
+        "Map the observation to issuer-level revenue, cost, funding and foreign-currency exposures before changing an investment view.",
+        "Treat this observation as context only; it is not a standalone buy or sell signal.",
+    ]
