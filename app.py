@@ -1073,7 +1073,20 @@ if ranking_df is not None and not ranking_df.empty:
                     raw_history, history_error = load_history(
                         sym, start_date.isoformat(), end_date.isoformat()
                     )
-                    if history_error or raw_history.empty or len(raw_history) < 20:
+                    if history_error or raw_history is None or raw_history.empty:
+                        continue
+                    if not {"date", "close"}.issubset(raw_history.columns):
+                        continue
+                    raw_history = raw_history.copy()
+                    raw_history["date"] = pd.to_datetime(raw_history["date"], errors="coerce")
+                    raw_history["close"] = to_number(raw_history["close"])
+                    raw_history = raw_history.dropna(subset=["date", "close"])
+                    raw_history = raw_history[raw_history["close"].gt(0)].sort_values("date")
+                    if len(raw_history) < 20:
+                        continue
+                    watch_latest_date = raw_history["date"].max().normalize()
+                    watch_age_days = (pd.Timestamp(now_dhaka().date()) - watch_latest_date).days
+                    if watch_latest_date > pd.Timestamp(now_dhaka().date()) or watch_age_days > freshness_days:
                         continue
                     technical = calculate_technical_indicators(raw_history)
                     result = score_stock(technical)
