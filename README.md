@@ -1,4 +1,4 @@
-# INVEST-AI BD v4.9.0
+# INVEST-AI BD v5.0.0
 
 Bangladesh DSE research and portfolio dashboard built with Streamlit and BDShare.
 
@@ -21,8 +21,9 @@ The new Personal Intelligence workspace is additive and uses the existing databa
 - Portfolio review uses current-trade-feed prices only; missing prices remain missing. AI review is optional and requires `GROQ_API_KEY`.
 - Stock comparison evaluates up to five selected symbols with the existing technical and fundamental scoring engines. AI comparison is an evidence-constrained explanation, not a new numerical score.
 - Recommendation journal stores stance, strategy, horizon, reference price, scenario levels, confidence, thesis, risks, model and data-as-of date.
-- Learning evaluates each saved recommendation at 5/10/20/30/60 subsequent trading-session observations. Incomplete horizons remain pending. Results currently measure price return and positive-return frequency; benchmark-relative alpha, drawdown, risk-adjusted returns and probability calibration are not yet implemented.
-- Bangladesh economic observations are currently entered with a source organisation, reference period, observation date and optional URL. Sector implications are qualitative scenario prompts, not measured causal estimates. No live Bangladesh Bank/BBS/EPB feed is claimed.
+- Learning evaluates each saved recommendation at 5/10/20/30/60 subsequent trading-session observations. Incomplete horizons remain pending. It records stock return, optional DSEX benchmark return, excess return, maximum drawdown, annualised volatility and a Sharpe-style proxy. These metrics are descriptive and sample-size dependent, not validated forecasts.
+- Bangladesh economic observations can be entered individually or imported from a source-checked CSV. The workspace links to Bangladesh Bank's Open Data Initiative and BBS publications; it does not claim an unattended live API feed. Sector implications are qualitative scenario prompts, not measured causal estimates.
+- Five-provider AI comparison supports ChatGPT/OpenAI, Claude/Anthropic, Grok/xAI, DeepSeek and Gemini. Each provider requires its own API key; unavailable providers are clearly marked, and ChatGPT's final synthesis runs only when the OpenAI call succeeds.
 
 Existing databases are migrated additively when the workspace is opened; existing portfolio and transaction tables are not replaced. Back up persistent databases before deploying schema changes.
 
@@ -56,19 +57,26 @@ The scan is sequential to avoid overwhelming BDShare. The discovered universe is
 
 ## Secrets
 
-For the private Groq assistant and AI explanations:
+The single-provider personal assistant uses Groq. Multi-model comparison is optional and requires the relevant provider keys:
 
 ```toml
 GROQ_API_KEY = "your-groq-key"
 AI_ASSISTANT_PASSWORD = "your-private-password"
-```
 
-Optional Gemini key for the individual stock-advice page:
-
-```toml
+# Optional multi-model comparison keys
+OPENAI_API_KEY = "your-openai-key"
+ANTHROPIC_API_KEY = "your-anthropic-key"
+XAI_API_KEY = "your-xai-key"
+DEEPSEEK_API_KEY = "your-deepseek-key"
 GEMINI_API_KEY = "your-gemini-key"
-GEMINI_MODEL = "gemini-3.5-flash-lite"
-```
+
+# Optional model overrides
+OPENAI_MODEL = "gpt-4o-mini"
+ANTHROPIC_MODEL = "claude-3-5-haiku-latest"
+XAI_MODEL = "grok-3-mini"
+DEEPSEEK_MODEL = "deepseek-chat"
+GEMINI_MODEL = "gemini-2.5-flash"
+
 
 Never commit API keys to the repository.
 
@@ -93,6 +101,14 @@ GitHub Actions runs the scoring unit tests on feature-branch pushes and pull req
 The repository's configured database connection supports SQLite by default and PostgreSQL when `DATABASE_URL` is configured. On ephemeral hosting, local SQLite data may be lost when the app container is rebuilt; use persistent storage or PostgreSQL for durable scan history.
 
 ## Release notes
+
+### v5.0.0 — Personal Investment Intelligence expansion
+- Added persistent personal investment mandate and portfolio-aware AI review.
+- Added multi-provider AI comparison with explicit provider status and ChatGPT synthesis.
+- Added multi-stock fundamental/technical comparison.
+- Added recommendation journal and forward trading-session outcome tracking.
+- Added optional DSEX-relative return, drawdown, volatility and Sharpe-style metrics.
+- Added Bangladesh macro source links, CSV import and qualitative sector transmission prompts.
 
 ### v4.9.0 — Market & Investment Intelligence foundation
 - Added a chart-first Market Intelligence page.
