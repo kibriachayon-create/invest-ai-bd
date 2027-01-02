@@ -87,12 +87,12 @@ if not current_feed_symbols:
 with st.expander("Your investment settings", expanded=False):
     st.subheader("Personal risk and capital settings")
     default_capital = max(0.0, float(investment_profile.get("capital_bdt", 50000)))
-    default_risk = min(3.0, max(0.25, float(investment_profile.get("max_position_risk_pct", 1.0))))
+    default_risk = min(10.0, max(0.1, float(investment_profile.get("max_position_risk_pct", 1.0))))
     horizon_options = [5, 7, 10, 15, 20]
     default_horizon = int(investment_profile.get("short_horizon", 10))
     horizon_index = horizon_options.index(default_horizon) if default_horizon in horizon_options else 2
     capital = st.number_input("Available capital (BDT)", min_value=0.0, value=default_capital, step=5000.0, help="Prefilled from My Investment Mandate. You can override it for this analysis.")
-    risk_pct = st.number_input("Maximum capital risk per idea (%)", min_value=0.25, max_value=3.0, value=default_risk, step=0.25)
+    risk_pct = st.number_input("Maximum capital risk per idea (%)", min_value=0.1, max_value=10.0, value=default_risk, step=0.1)
     horizon = st.selectbox("Short-term holding horizon", horizon_options, index=horizon_index, format_func=lambda x: f"{x} trading sessions")
     st.caption("Trade sizing is the lower of capital affordability and the selected loss budget. Fees, slippage and market gaps are not included.")
     refresh = st.button("Refresh DSE data", use_container_width=True)
