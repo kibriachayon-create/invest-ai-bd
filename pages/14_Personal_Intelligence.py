@@ -53,6 +53,15 @@ with tabs[0]:
         st.warning(f"Market feed unavailable: {feed_error}")
     if summary.get("rows"):
         st.dataframe(pd.DataFrame(summary["rows"]), use_container_width=True, hide_index=True)
+        try:
+            from risk import check_portfolio_risks
+            alerts = check_portfolio_risks(summary, max_weight_pct=25.0)
+            if alerts:
+                st.warning("Portfolio risk review: " + " ".join(alerts))
+            else:
+                st.success("No concentration / drawdown alerts under the default 25% position-weight and 15% loss checks.")
+        except Exception as exc:
+            st.info(f"Portfolio risk checks unavailable: {type(exc).__name__}")
     else:
         st.info("No holdings have been recorded yet. Add transactions in Portfolio to enable portfolio-aware analysis.")
 
@@ -166,5 +175,10 @@ with tabs[3]:
     if observations:
         st.markdown("#### Observation timeline")
         st.dataframe(pd.DataFrame(observations), use_container_width=True, hide_index=True)
+        latest = observations[0]
+        st.markdown("#### Possible DSE transmission channels")
+        st.caption(f"Scenario prompts based on {latest['indicator']} ({latest['value']} {latest['unit'] or ''}), period {latest['period'] or 'not specified'}. These are qualitative channels, not measured causal impacts.")
+        for prompt in intel.economic_sector_implications(latest["indicator"], latest["value"]):
+            st.markdown(f"- {prompt}")
     else:
         st.info("No economic observations saved. Add verified data with its source and reference period before using it in investment analysis.")
