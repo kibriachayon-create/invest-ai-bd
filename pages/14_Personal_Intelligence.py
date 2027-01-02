@@ -247,7 +247,21 @@ with tabs[3]:
     observations = intel.list_economic_observations()
     if observations:
         st.markdown("#### Observation timeline")
-        st.dataframe(pd.DataFrame(observations), use_container_width=True, hide_index=True)
+        observations_frame = pd.DataFrame(observations)
+        st.dataframe(observations_frame, use_container_width=True, hide_index=True)
+        chart_frame = observations_frame.copy()
+        chart_frame["value_numeric"] = pd.to_numeric(
+            chart_frame["value"].astype(str).str.replace(",", "", regex=False).str.replace("%", "", regex=False),
+            errors="coerce",
+        )
+        chart_frame["observed_on"] = pd.to_datetime(chart_frame["observed_on"], errors="coerce")
+        chart_indicators = sorted(chart_frame["indicator"].dropna().astype(str).unique().tolist())
+        if chart_indicators:
+            selected_indicator = st.selectbox("Macro Trend Indicator", chart_indicators)
+            trend = chart_frame[chart_frame["indicator"].eq(selected_indicator)].dropna(subset=["observed_on", "value_numeric"]).sort_values("observed_on")
+            if not trend.empty:
+                st.line_chart(trend.set_index("observed_on")["value_numeric"])
+                st.caption("Trend chart uses only observations saved in this workspace; mixed units or inconsistent definitions should not be compared.")
         latest = observations[0]
         st.markdown("#### Possible DSE transmission channels")
         st.caption(f"Scenario prompts based on {latest['indicator']} ({latest['value']} {latest['unit'] or ''}), period {latest['period'] or 'not specified'}. These are qualitative channels, not measured causal impacts.")
