@@ -463,32 +463,100 @@ with tabs[5]:
                 st.warning("P/E provider unavailable: " + st.session_state["intelligence_comparison_pe_error"])
             if st.session_state.get("intelligence_comparison_failures"):
                 st.warning("; ".join(st.session_state["intelligence_comparison_failures"]))
-            if st.button("Generate AI Comparison", type="primary"):
-                api_key = ""
-                try:
-                    api_key = str(st.secrets.get("GROQ_API_KEY", "") or "").strip()
-                except Exception:
-                    pass
+            if st.button("Run Five-Model Stock Prediction", type="primary"):
                 import os
-                api_key = api_key or os.getenv("GROQ_API_KEY", "").strip()
-                if not api_key:
-                    st.warning("Configure GROQ_API_KEY in Streamlit Secrets to enable AI comparison.")
-                else:
+                from stock_helpers import call_provider
+                provider_specs = [
+                    ("ChatGPT", "openai", "OPENAI_API_KEY", "gpt-6-luna", "OPENAI_MODEL"),
+                    ("Claude", "anthropic", "ANTHROPIC_API_KEY", "claude-haiku-5-5", "ANTHROPIC_MODEL"),
+                    ("Grok", "xai", "XAI_API_KEY", "grok-4.7", "XAI_MODEL"),
+                    ("DeepSeek", "deepseek", "DEEPSEEK_API_KEY", "deepseek-flash", "DEEPSEEK_MODEL"),
+                    ("Gemini", "gemini", "GEMINI_API_KEY", "gemini-3.8-flash", "GEMINI_MODEL"),
+                ]
+                prompt = (
+                    "You are ranking only the supplied Bangladesh DSE symbols. Use only this table. "
+                    "Separate short-term technical and long-term fundamental evidence. Missing values are unknown, not zero. "
+                    "Do not invent news, catalysts, disclosures, fair values, prices or targets. "
+                    "Return valid JSON only, with this exact structure: "
+                    '{"predictions":[{"symbol":"EXACT_SYMBOL_FROM_TABLE","rank":1,"stance":"BUY|HOLD|WATCH|AVOID|REDUCE|SELL","reason":"brief evidence-based reason"}]}. '
+                    "Include only symbols in the supplied table; rank all selected symbols from strongest research case to weakest. "
+                    "This is a research ranking, not an instruction to trade.\n\n"
+                    + frame.to_json(orient="records", force_ascii=False)
+                )
+                results, prediction_rows = {}, []
+                progress = st.progress(0)
+                for idx, (label, provider, key_name, default_model, model_key) in enumerate(provider_specs):
                     try:
-                        from stock_helpers import call_provider
-                        prompt = (
-                            "Compare these Bangladesh DSE stocks using only the supplied table. "
-                            "Separate short-term technical evidence from long-term fundamental evidence. "
-                            "Explain missing data, relative strengths, risks and what would invalidate each thesis. "
-                            "Do not invent sector facts, disclosures, news, catalysts, fair values or targets. "
-                            "Do not force a winner if coverage is inadequate. End with a cautious research shortlist, not trade instructions.\n\n"
-                            + frame.to_json(orient="records", force_ascii=False)
+                        api_key = str(st.secrets.get(key_name, "") or "").strip()
+                    except Exception:
+                        api_key = ""
+                    api_key = api_key or os.getenv(key_name, "").strip()
+                    try:
+                        model = str(st.secrets.get(model_key, default_model) or default_model).strip()
+                    except Exception:
+                        model = os.getenv(model_key, default_model).strip()
+                    if not api_key:
+                        results[label] = {"status": "NOT CONFIGURED", "text": "API key not configured."}
+                    else:
+                        try:
+                            answer = call_provider(provider, api_key, model, prompt, timeout=90)
+                            parsed = intel.extract_structured_predictions(answer, selected)
+                            results[label] = {"status": "SUCCESS", "model": model, "text": answer,
+                                              "parsed_predictions": len(parsed)}
+                            for item in parsed:
+                                prediction_rows.append({
+                                    "model": label, "rank": item["rank"],
+                                    "symbol": item["symbol"], "remark": item["remark"]
+                                })
+                        except Exception as exc:
+                            results[label] = {"status": "FAILED", "model": model,
+                                              "text": f"{type(exc).__name__}: {exc}"}
+                    progress.progress((idx + 1) / len(provider_specs))
+                progress.empty()
+                run_id = None
+                if prediction_rows:
+                    try:
+                        run_id = db.save_ai_run(
+                            models=", ".join(sorted({row["model"] for row in prediction_rows})),
+                            rows_sent=len(prediction_rows),
+                            note="Five-model structured stock comparison; symbols validated against selected universe.",
                         )
-                        with st.spinner("Comparing the selected stocks..."):
-                            answer = call_provider("Groq", api_key, "openai/gpt-oss-120b", prompt, timeout=90)
-                        st.session_state["intelligence_comparison_ai"] = answer
+                        db.save_ai_predictions(date.today().isoformat(), prediction_rows, run_id=run_id)
                     except Exception as exc:
-                        st.error(f"AI comparison failed: {type(exc).__name__}: {exc}")
+                        st.warning(f"Model outputs were generated but could not be saved to AI Accuracy history: {type(exc).__name__}: {exc}")
+                results["Saved to AI Accuracy"] = {
+                    "status": "SAVED" if run_id else "NO VALID PREDICTIONS",
+                    "text": f"Saved {len(prediction_rows)} model-symbol predictions. Run ID: {run_id or 'not created'}. The AI Accuracy page will evaluate completed forward horizons."
+                }
+                openai_result = results.get("ChatGPT", {})
+                if openai_result.get("status") == "SUCCESS":
+                    try:
+                        key = str(st.secrets.get("OPENAI_API_KEY", "") or "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
+                        model = str(st.secrets.get("OPENAI_MODEL", "gpt-6-luna") or "gpt-6-luna").strip()
+                        synthesis = (
+                            "Compare these independent model outputs. Identify consensus, disagreement, unsupported claims "
+                            "and data gaps. Give a cautious final shortlist for research, not trade instructions. "
+                            "Do not invent evidence.\n\n" + json.dumps(results, ensure_ascii=False)
+                        )
+                        results["ChatGPT Final Verdict"] = {
+                            "status": "SUCCESS", "model": model,
+                            "text": call_provider("openai", key, model, synthesis, timeout=90)
+                        }
+                    except Exception as exc:
+                        results["ChatGPT Final Verdict"] = {"status": "FAILED", "text": f"{type(exc).__name__}: {exc}"}
+                else:
+                    results["ChatGPT Final Verdict"] = {
+                        "status": "NOT AVAILABLE",
+                        "text": "Configure OPENAI_API_KEY and obtain a successful ChatGPT response to enable final synthesis."
+                    }
+                st.session_state["intelligence_comparison_ai"] = results
+            if st.session_state.get("intelligence_comparison_ai"):
+                st.markdown("#### AI Model Comparison")
+                for label, result in st.session_state["intelligence_comparison_ai"].items():
+                    with st.expander(f"{label} — {result.get('status', 'UNKNOWN')}", expanded=(label == "ChatGPT Final Verdict")):
+                        if result.get("model"):
+                            st.caption(f"Model: {result['model']}")
+                        st.markdown(result.get("text", ""))
             if st.session_state.get("intelligence_comparison_ai"):
                 st.markdown("#### AI Comparative Assessment")
                 st.markdown(st.session_state["intelligence_comparison_ai"])
