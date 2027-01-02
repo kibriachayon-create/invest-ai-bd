@@ -64,6 +64,37 @@ with tabs[0]:
             st.info(f"Portfolio risk checks unavailable: {type(exc).__name__}")
     else:
         st.info("No holdings have been recorded yet. Add transactions in Portfolio to enable portfolio-aware analysis.")
+    if summary.get("rows") and st.button("Generate AI Portfolio Review", type="primary"):
+        api_key = ""
+        try:
+            api_key = str(st.secrets.get("GROQ_API_KEY", "") or "").strip()
+        except Exception:
+            pass
+        import os
+        api_key = api_key or os.getenv("GROQ_API_KEY", "").strip()
+        if not api_key:
+            st.warning("Configure GROQ_API_KEY in Streamlit Secrets to enable AI portfolio review.")
+        else:
+            try:
+                from ai_context import build_portfolio_context
+                from stock_helpers import call_provider
+                mandate = intel.load_profile()
+                prompt = (
+                    "Review this Bangladesh DSE portfolio cautiously. Give each holding a HOLD / REVIEW / REDUCE / EXIT-FOR-FURTHER-RESEARCH assessment, "
+                    "but do not issue an automatic trade instruction. Explain concentration, unrealised performance, data gaps, "
+                    "and what issuer disclosures or price evidence would change the view. Do not invent fundamentals, news, targets or catalysts. "
+                    "If a price is missing, explicitly say so. Consider this investment mandate: "
+                    + json.dumps(mandate, ensure_ascii=False)
+                    + "\\n\\n" + build_portfolio_context(price_lookup)
+                )
+                with st.spinner("Preparing portfolio risk and holding review..."):
+                    review = call_provider("Groq", api_key, "openai/gpt-oss-120b", prompt, timeout=60)
+                st.session_state["personal_intelligence_portfolio_review"] = review
+            except Exception as exc:
+                st.error(f"Portfolio review failed: {type(exc).__name__}: {exc}")
+    if st.session_state.get("personal_intelligence_portfolio_review"):
+        st.markdown("#### AI Portfolio Review")
+        st.markdown(st.session_state["personal_intelligence_portfolio_review"])
 
 with tabs[1]:
     st.subheader("Record an investment view")
