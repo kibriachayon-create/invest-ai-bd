@@ -62,7 +62,7 @@ if not fn_error and fns.get("get_current_trading_code"):
     except Exception:
         pass
 
-with st.sidebar:
+with st.expander("Chart and market controls", expanded=False):
     st.subheader("Market workspace")
     st.caption(f"Provider status: {market_status}")
     st.caption(f"Current priced symbols: {len(priced):,}")
