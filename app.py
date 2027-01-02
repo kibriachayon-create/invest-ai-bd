@@ -21,9 +21,11 @@ import stock_helpers
 import ownership
 from common import bd_functions, apply_black_theme, DHAKA
 from ai_context import build_portfolio_context
+from navigation import render_dashboard_navigation
 
 apply_black_theme()
 db.init_db()
+render_dashboard_navigation()
 
 APP_VERSION = "4.9.0"
 HISTORY_DAYS = 550
