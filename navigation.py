@@ -9,6 +9,7 @@ PAGES = [
     ("pages/09_Advanced_Screener.py", "Advanced Screener", "🎯"),
     ("pages/11_Financial_Advisor.py", "Financial Advisor", "🤖"),
     ("pages/10_AI_Accuracy.py", "AI Accuracy", "📈"),
+    ("pages/14_Personal_Intelligence.py", "Personal Intelligence", "🧠"),
     ("pages/Live_Market.py", "Live Market", "⚡"),
     ("pages/12_Market_Intelligence.py", "Market Intelligence", "🧠"),
 ]
