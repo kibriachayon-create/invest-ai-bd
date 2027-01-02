@@ -21,7 +21,7 @@ st.title("Personal Investment Intelligence")
 st.caption("A private workspace for your investment mandate, evidence-led recommendations, Bangladesh macro observations and measurable learning.")
 
 profile = intel.load_profile()
-tabs = st.tabs(["My Investment Mandate", "Recommendation Journal", "Learning & Accuracy", "Economic Intelligence", "AI Assistant"])
+tabs = st.tabs(["My Investment Mandate", "Recommendation Journal", "Learning & Accuracy", "Economic Intelligence", "AI Assistant", "Stock Comparison"])
 
 with tabs[0]:
     st.subheader("Investment profile")
@@ -263,3 +263,99 @@ with tabs[4]:
         st.markdown("#### AI response")
         st.markdown(st.session_state["personal_intelligence_answer"])
         st.caption("Provider: Groq · openai/gpt-oss-120b. Verify material facts against DSE issuer disclosures and official Bangladesh Bank/BBS publications.")
+
+
+with tabs[5]:
+    st.subheader("Multi-stock research comparison")
+    st.caption("Compare up to five DSE symbols using the app's existing technical and fundamental scoring engines. Missing fundamentals are shown as missing, not scored as zero.")
+    prices, _, _, compare_feed_error = get_market_snapshot()
+    eligible = []
+    if not prices.empty and "price_source" in prices:
+        eligible = sorted(prices.loc[prices["price_source"].eq("Current trade feed"), "symbol"].dropna().astype(str).unique().tolist())
+    if compare_feed_error:
+        st.warning(f"Market feed status: {compare_feed_error}")
+    if not eligible:
+        st.info("No current-trade-feed symbols are available. Comparison is disabled rather than using unverified fallback prices.")
+    else:
+        selected = st.multiselect("Select up to five stocks", eligible, max_selections=5, key="intelligence_compare_symbols")
+        if st.button("Compare Selected Stocks", type="primary", disabled=not selected):
+            from common import bd_functions
+            from advisor_engine import extract_fundamentals, score_long_term, score_short_term
+            fns, import_error = bd_functions()
+            if import_error:
+                st.error(f"BDShare unavailable: {import_error}")
+            else:
+                pe_data = None
+                pe_error = None
+                try:
+                    pe_data = fns["get_latest_pe"]()
+                except Exception as exc:
+                    pe_error = f"{type(exc).__name__}: {exc}"
+                rows, failures = [], []
+                progress = st.progress(0)
+                for idx, sym in enumerate(selected):
+                    hist, hist_error = get_history(sym, days=550)
+                    tech = score_short_term(hist) if hist is not None and not hist.empty else None
+                    try:
+                        details = fns["get_company_details"](sym)
+                    except Exception as exc:
+                        details = None
+                        failures.append(f"{sym} fundamentals: {type(exc).__name__}")
+                    fundamentals = extract_fundamentals(details, pe_data, sym)
+                    fundamental = score_long_term(fundamentals)
+                    latest_date = str(hist["date"].iloc[-1].date()) if hist is not None and not hist.empty and "date" in hist else "Unavailable"
+                    price_row = prices[prices["symbol"].astype(str).str.upper().eq(sym)].tail(1)
+                    ltp = float(price_row["ltp"].iloc[0]) if not price_row.empty and pd.notna(price_row["ltp"].iloc[0]) else None
+                    rows.append({
+                        "Symbol": sym, "Current Feed LTP": ltp, "History As-Of": latest_date,
+                        "Technical Score": tech.get("score") if tech else None,
+                        "Technical Signal": tech.get("action") if tech else "Insufficient history",
+                        "Fundamental Score": fundamental.get("score"),
+                        "Fundamental Coverage %": fundamental.get("coverage"),
+                        "Fundamental Rating": fundamental.get("rating"),
+                        "Missing Fields": ", ".join(fundamental.get("missing", [])),
+                        "History Error": hist_error or "",
+                    })
+                    progress.progress((idx + 1) / len(selected))
+                progress.empty()
+                st.session_state["intelligence_comparison_rows"] = rows
+                st.session_state["intelligence_comparison_failures"] = failures
+                st.session_state["intelligence_comparison_pe_error"] = pe_error
+        comparison = st.session_state.get("intelligence_comparison_rows", [])
+        if comparison:
+            frame = pd.DataFrame(comparison)
+            st.dataframe(frame, use_container_width=True, hide_index=True)
+            st.caption("Technical and fundamental scores are separate signals. Fundamental coverage below 70% is not a reliable quality conclusion. LTP is shown only from the current trade feed.")
+            if st.session_state.get("intelligence_comparison_pe_error"):
+                st.warning("P/E provider unavailable: " + st.session_state["intelligence_comparison_pe_error"])
+            if st.session_state.get("intelligence_comparison_failures"):
+                st.warning("; ".join(st.session_state["intelligence_comparison_failures"]))
+            if st.button("Generate AI Comparison", type="primary"):
+                api_key = ""
+                try:
+                    api_key = str(st.secrets.get("GROQ_API_KEY", "") or "").strip()
+                except Exception:
+                    pass
+                import os
+                api_key = api_key or os.getenv("GROQ_API_KEY", "").strip()
+                if not api_key:
+                    st.warning("Configure GROQ_API_KEY in Streamlit Secrets to enable AI comparison.")
+                else:
+                    try:
+                        from stock_helpers import call_provider
+                        prompt = (
+                            "Compare these Bangladesh DSE stocks using only the supplied table. "
+                            "Separate short-term technical evidence from long-term fundamental evidence. "
+                            "Explain missing data, relative strengths, risks and what would invalidate each thesis. "
+                            "Do not invent sector facts, disclosures, news, catalysts, fair values or targets. "
+                            "Do not force a winner if coverage is inadequate. End with a cautious research shortlist, not trade instructions.\\n\\n"
+                            + frame.to_json(orient="records", force_ascii=False)
+                        )
+                        with st.spinner("Comparing the selected stocks..."):
+                            answer = call_provider("Groq", api_key, "openai/gpt-oss-120b", prompt, timeout=90)
+                        st.session_state["intelligence_comparison_ai"] = answer
+                    except Exception as exc:
+                        st.error(f"AI comparison failed: {type(exc).__name__}: {exc}")
+            if st.session_state.get("intelligence_comparison_ai"):
+                st.markdown("#### AI Comparative Assessment")
+                st.markdown(st.session_state["intelligence_comparison_ai"])
