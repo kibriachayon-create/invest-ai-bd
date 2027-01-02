@@ -1,6 +1,5 @@
 """INVEST-AI BD shared responsive visual system and navigation."""
 import streamlit as st
-from datetime import datetime
 from zoneinfo import ZoneInfo
 
 DHAKA = ZoneInfo("Asia/Dhaka")
@@ -74,27 +73,27 @@ def render_shell(active="Dashboard"):
     with st.sidebar:
         st.markdown('<div class="ww-nav-label">MAIN WORKSPACE</div>', unsafe_allow_html=True)
         links = [
-            ("app.py", "Dashboard", "🏠"),
-            ("pages/13_Top_10_Investment_Picks.py", "Investment Ideas", "✦"),
-            ("pages/16_Portfolio_Advisor.py", "Portfolio", "▣"),
-            ("pages/12_Market_Intelligence.py", "Economic Intelligence", "◫"),
-            ("pages/14_AI_Financial_Assistant.py", "AI Assistant", "✧"),
+            ("app.py", "Dashboard"),
+            ("pages/13_Top_10_Investment_Picks.py", "Investment Ideas"),
+            ("pages/16_Portfolio_Advisor.py", "Portfolio"),
+            ("pages/12_Market_Intelligence.py", "Economic Intelligence"),
+            ("pages/14_AI_Financial_Assistant.py", "AI Assistant"),
         ]
-        for path, label, icon in links:
+        for path, label in links:
             if label == active:
-                st.markdown(f'<div style="padding:9px 11px;border-radius:10px;background:{p["surface2"]};border:1px solid {p["border"]};font-weight:700;margin:3px 0;">{icon} &nbsp; {label}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div style="padding:9px 11px;border-radius:10px;background:{p["surface2"]};border:1px solid {p["border"]};font-weight:700;margin:3px 0;">{label}</div>', unsafe_allow_html=True)
             else:
-                st.page_link(path, label=label, icon=icon)
+                st.page_link(path, label=label)
         with st.expander("More Research Tools"):
             extras = [
-                ("pages/1_Stock_Research.py","Stock Research","🔎"),
-                ("pages/11_Financial_Advisor.py","Investment Advisor","🧭"),
-                ("pages/15_Institutional_Movements.py","Shareholding Flows","🏦"),
-                ("pages/04_Watchlist.py","Watchlist","☆"),
-                ("pages/10_AI_Accuracy.py","AI Accuracy","◎"),
+                ("pages/1_Stock_Research.py","Stock Research"),
+                ("pages/11_Financial_Advisor.py","Investment Advisor"),
+                ("pages/15_Institutional_Movements.py","Shareholding Flows"),
+                ("pages/04_Watchlist.py","Watchlist"),
+                ("pages/10_AI_Accuracy.py","AI Accuracy"),
             ]
-            for path,label,icon in extras:
-                st.page_link(path,label=label,icon=icon)
+            for path,label in extras:
+                st.page_link(path,label=label)
         st.divider()
         st.caption("Private workspace · BDT · Bangladesh")
         st.caption("Developer: KIBRIA")
