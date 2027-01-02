@@ -71,7 +71,7 @@ def _select_relevant_table(tables: list[pd.DataFrame], keywords: tuple[str, ...]
         score = sum(1 for word in keywords if word in searchable)
         ranked.append((score, frame))
     ranked.sort(key=lambda item: item[0], reverse=True)
-    return ranked[0][1] if ranked and ranked[0][0] > 0 else tables[-1]
+    return ranked[0][1] if ranked and ranked[0][0] > 0 else None
 
 
 def _fetch_one(name: str, config: dict, timeout: int, headers: dict, fetched_at: str) -> dict:
