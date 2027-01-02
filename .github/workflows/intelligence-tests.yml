@@ -1,0 +1,22 @@
+name: Intelligence Engine Tests
+
+on:
+  push:
+    branches:
+      - feature/phases-3-to-6-intelligence
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Python sources
+        run: python -m compileall -q db.py intelligence_engine.py pages/14_Personal_Intelligence.py navigation.py
+      - name: Run deterministic engine tests
+        run: python -m unittest discover -s tests -v
