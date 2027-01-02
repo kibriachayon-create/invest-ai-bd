@@ -651,7 +651,8 @@ with st.expander("Dashboard settings", expanded=False):
     with settings_col2:
         freshness_days = st.slider(
             "Maximum historical-data age (calendar days)",
-            1, 30, FRESHNESS_DAYS,
+            1, 5, FRESHNESS_DAYS,
+            help="Research rankings exclude history older than five calendar days.",
         )
         exclude_mutual_funds = st.checkbox(
             "Exclude mutual funds (symbols ending MF)",
@@ -684,7 +685,15 @@ with st.spinner("Checking DSE market feeds..."):
     prices, market_status, market_info, trading_codes, feed_diag = load_live_data()
 
 if prices.empty:
-    st.error("No live or fallback price data returned. Check DSE feed.")
+    st.error("No live or fallback price data returned. DSE prices are unavailable; no rankings or recommendations can be generated.")
+    with st.expander("Provider diagnostics", expanded=True):
+        st.write({
+            "Current trade feed error": feed_diag.get("main") or "No rows returned",
+            "Fallback feed error": feed_diag.get("backup") or "No rows returned",
+            "Market status error": feed_diag.get("status") or "None",
+            "Market information error": feed_diag.get("market") or "None",
+            "Trading-code error": feed_diag.get("codes") or "None",
+        })
     st.stop()
 
 prices["ltp"] = to_number(prices["ltp"])
@@ -695,16 +704,18 @@ prices["price_source"] = (
     .str.strip()
 )
 
-st.session_state["price_lookup"] = {
-    str(r["symbol"]).upper(): float(r["ltp"])
-    for _, r in prices.iterrows()
-    if pd.notna(r["ltp"]) and float(r["ltp"]) > 0
-}
-
 positive_prices = prices[prices["ltp"].notna() & prices["ltp"].gt(0)].copy()
 current_feed_prices = positive_prices[
     positive_prices["price_source"].str.lower().eq("current trade feed")
 ].copy()
+
+# Portfolio context and AI calculations receive only current-feed prices.
+# Fallback prices remain visible as unverified diagnostics, never as trusted marks.
+st.session_state["price_lookup"] = {
+    str(r["symbol"]).upper(): float(r["ltp"])
+    for _, r in current_feed_prices.iterrows()
+    if pd.notna(r["ltp"]) and float(r["ltp"]) > 0
+}
 fallback_prices = positive_prices[
     positive_prices["price_source"].str.lower().str.contains("fallback", na=False)
 ].copy()
