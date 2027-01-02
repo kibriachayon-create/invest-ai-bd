@@ -76,11 +76,18 @@ def init_intelligence_schema():
             'annualized_volatility_pct': 'DOUBLE PRECISION',
             'sharpe_ratio': 'DOUBLE PRECISION',
         }
+        if db.IS_POSTGRES:
+            existing_rows = conn.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+                ("recommendation_outcomes",),
+            ).fetchall()
+            existing_columns = {row["column_name"] for row in existing_rows}
+        else:
+            existing_rows = conn.execute("PRAGMA table_info(recommendation_outcomes)").fetchall()
+            existing_columns = {row["name"] for row in existing_rows}
         for column, sql_type in migrations.items():
-            try:
-                conn.execute(f'ALTER TABLE recommendation_outcomes ADD COLUMN {column} {sql_type}')
-            except Exception:
-                pass
+            if column not in existing_columns:
+                conn.execute(f"ALTER TABLE recommendation_outcomes ADD COLUMN {column} {sql_type}")
 
 
 def save_profile(values: dict):
