@@ -232,7 +232,7 @@ def evaluate_recommendation(recommendation: dict, history, horizon_sessions: int
     sharpe = None
     if benchmark_history is not None:
         benchmark = dict(_normalise_history(benchmark_history))
-        aligned = [(d, p) for d, p in path if d in benchmark]
+        aligned = [(d, benchmark[d]) for d, _ in path if d in benchmark]
         if len(aligned) >= 2 and aligned[0][1] > 0:
             benchmark_return = (aligned[-1][1] / aligned[0][1] - 1) * 100
             excess_return = ret - benchmark_return
