@@ -106,9 +106,11 @@ The repository's configured database connection supports SQLite by default and P
 - Added persistent personal investment mandate and portfolio-aware AI review.
 - Added multi-provider AI comparison with explicit provider status and ChatGPT synthesis.
 - Added multi-stock fundamental/technical comparison.
-- Added recommendation journal and forward trading-session outcome tracking.
-- Added optional DSEX-relative return, drawdown, volatility and Sharpe-style metrics.
-- Added Bangladesh macro source links, CSV import and qualitative sector transmission prompts.
+- Added recommendation journal and 5–250-session forward outcome tracking, including Top 10 WATCH entries and model-specific structured predictions.
+- Added optional DSEX-relative return, drawdown, volatility, Sharpe-style metrics and stance-aware directional accuracy.
+- Added personal transaction-history analysis and evidence-bucket historical pattern insights.
+- Added live best-effort Bangladesh Bank macro page retrieval, source-stamped CSV import and qualitative sector transmission prompts.
+- Added shared dark/light theme switching.
 
 ### v4.9.0 — Market & Investment Intelligence foundation
 - Added a chart-first Market Intelligence page.
