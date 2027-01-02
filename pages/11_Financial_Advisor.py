@@ -81,8 +81,8 @@ current_feed_symbols = sorted(prices.loc[prices.price_source.eq("Current trade f
 if not current_feed_symbols:
     st.warning("Only fallback/unverified prices were returned. Trade plans are disabled until the current trade feed is available.")
 
-with st.sidebar:
-    st.subheader("Your investment settings")
+with st.expander("Your investment settings", expanded=False):
+    st.subheader("Personal risk and capital settings")
     capital = st.number_input("Available capital (BDT)", min_value=0.0, value=50000.0, step=5000.0, help="Change this each time you analyse a new opportunity.")
     risk_pct = st.number_input("Maximum capital risk per idea (%)", min_value=0.25, max_value=3.0, value=1.0, step=0.25)
     horizon = st.selectbox("Short-term holding horizon", [5, 7, 10, 15], index=2, format_func=lambda x: f"{x} trading sessions")
