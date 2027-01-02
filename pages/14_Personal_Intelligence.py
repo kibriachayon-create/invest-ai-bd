@@ -277,8 +277,10 @@ with tabs[5]:
     if not eligible:
         st.info("No current-trade-feed symbols are available. Comparison is disabled rather than using unverified fallback prices.")
     else:
-        selected = st.multiselect("Select up to five stocks", eligible, max_selections=5, key="intelligence_compare_symbols")
-        if st.button("Compare Selected Stocks", type="primary", disabled=not selected):
+        selected = st.multiselect("Select up to five stocks", eligible, key="intelligence_compare_symbols")
+        if len(selected) > 5:
+            st.warning("Select no more than five stocks for a comparison.")
+        if st.button("Compare Selected Stocks", type="primary", disabled=not selected or len(selected) > 5):
             from common import bd_functions
             from advisor_engine import extract_fundamentals, score_long_term, score_short_term
             fns, import_error = bd_functions()
