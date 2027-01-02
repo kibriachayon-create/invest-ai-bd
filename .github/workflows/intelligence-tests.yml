@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip numpy pandas
       - name: Compile Python sources
         run: python -m compileall -q db.py intelligence_engine.py pages/14_Personal_Intelligence.py navigation.py
       - name: Run deterministic engine tests
