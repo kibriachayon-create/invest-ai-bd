@@ -6,9 +6,11 @@ It works through the application's existing SQLite/PostgreSQL connection layer.
 from __future__ import annotations
 
 import json
+import math
 from datetime import date, datetime
 from typing import Iterable
 
+import numpy as np
 import db
 
 
@@ -68,6 +70,17 @@ def init_intelligence_schema():
     with db.get_conn() as conn:
         for statement in ddl:
             conn.execute(statement)
+        migrations = {
+            'excess_return_pct': 'DOUBLE PRECISION',
+            'max_drawdown_pct': 'DOUBLE PRECISION',
+            'annualized_volatility_pct': 'DOUBLE PRECISION',
+            'sharpe_ratio': 'DOUBLE PRECISION',
+        }
+        for column, sql_type in migrations.items():
+            try:
+                conn.execute(f'ALTER TABLE recommendation_outcomes ADD COLUMN {column} {sql_type}')
+            except Exception:
+                pass
 
 
 def save_profile(values: dict):
@@ -178,8 +191,9 @@ def _normalise_history(history):
     return sorted({d: p for d, p in cleaned}.items())
 
 
-def evaluate_recommendation(recommendation: dict, history, horizon_sessions: int | None = None) -> dict:
-    """Evaluate at the requested trading-session horizon; never substitute calendar days."""
+def evaluate_recommendation(recommendation: dict, history, horizon_sessions: int | None = None,
+                            benchmark_history=None) -> dict:
+    """Evaluate a point-in-time recommendation over trading rows and optional DSEX benchmark."""
     rows = _normalise_history(history)
     created = str(recommendation.get("created_at", ""))[:10]
     try:
@@ -187,14 +201,43 @@ def evaluate_recommendation(recommendation: dict, history, horizon_sessions: int
     except StopIteration:
         return {"status": "PENDING", "reason": "No price observation on/after recommendation date."}
     horizon = int(horizon_sessions if horizon_sessions is not None else recommendation.get("horizon_sessions") or 0)
+    if horizon < 1:
+        return {"status": "PENDING", "reason": "A positive trading-session horizon is required."}
     target_idx = start_idx + horizon
     if target_idx >= len(rows):
         return {"status": "PENDING", "reason": "Forward trading-session horizon is not complete."}
     entry = recommendation.get("reference_price") or rows[start_idx][1]
-    exit_price = rows[target_idx][1]
-    if not entry or entry <= 0:
+    path = rows[start_idx:target_idx + 1]
+    exit_price = path[-1][1]
+    if not entry or float(entry) <= 0:
         return {"status": "PENDING", "reason": "No valid reference price is available."}
     ret = (exit_price / float(entry) - 1) * 100
+    running_peak = float(entry)
+    max_drawdown = 0.0
+    for _, price in path:
+        running_peak = max(running_peak, price)
+        max_drawdown = min(max_drawdown, (price / running_peak - 1) * 100)
+    daily = np.asarray([path[i][1] / path[i - 1][1] - 1 for i in range(1, len(path))], dtype=float)
+    vol = float(np.std(daily, ddof=1) * math.sqrt(252) * 100) if len(daily) > 1 else None
+    benchmark_return = None
+    excess_return = None
+    sharpe = None
+    if benchmark_history is not None:
+        benchmark = dict(_normalise_history(benchmark_history))
+        aligned = [(d, p) for d, p in path if d in benchmark]
+        if len(aligned) >= 2 and aligned[0][1] > 0:
+            benchmark_return = (aligned[-1][1] / aligned[0][1] - 1) * 100
+            excess_return = ret - benchmark_return
+            bench_daily = {aligned[i][0]: aligned[i][1] / aligned[i - 1][1] - 1
+                           for i in range(1, len(aligned))}
+            stock_daily = {path[i][0]: path[i][1] / path[i - 1][1] - 1
+                           for i in range(1, len(path))}
+            common = sorted(set(bench_daily) & set(stock_daily))
+            excess_daily = np.asarray([stock_daily[d] - bench_daily[d] for d in common], dtype=float)
+            if len(excess_daily) > 1 and np.std(excess_daily, ddof=1) > 0:
+                sharpe = float(np.mean(excess_daily) / np.std(excess_daily, ddof=1) * math.sqrt(252))
+    if sharpe is None and len(daily) > 1 and np.std(daily, ddof=1) > 0:
+        sharpe = float(np.mean(daily) / np.std(daily, ddof=1) * math.sqrt(252))
     stance = str(recommendation.get("stance", "WATCH")).upper()
     if stance in {"BUY", "HOLD"}:
         outcome = "POSITIVE" if ret > 0 else "NEGATIVE" if ret < 0 else "FLAT"
@@ -202,9 +245,15 @@ def evaluate_recommendation(recommendation: dict, history, horizon_sessions: int
         outcome = "DEFENSIVE_CORRECT" if ret < 0 else "DEFENSIVE_MISSED" if ret > 0 else "FLAT"
     else:
         outcome = "OBSERVED"
-    return {"status": "EVALUATED", "evaluated_on": rows[target_idx][0],
+    return {"status": "EVALUATED", "evaluated_on": path[-1][0],
             "entry_price": float(entry), "exit_price": exit_price,
-            "return_pct": round(ret, 4), "outcome": outcome}
+            "return_pct": round(ret, 4),
+            "benchmark_return_pct": round(benchmark_return, 4) if benchmark_return is not None else None,
+            "excess_return_pct": round(excess_return, 4) if excess_return is not None else None,
+            "max_drawdown_pct": round(max_drawdown, 4),
+            "annualized_volatility_pct": round(vol, 4) if vol is not None else None,
+            "sharpe_ratio": round(sharpe, 4) if sharpe is not None else None,
+            "outcome": outcome}
 
 
 def persist_outcome(recommendation_id: int, horizon: int, result: dict):
@@ -214,13 +263,20 @@ def persist_outcome(recommendation_id: int, horizon: int, result: dict):
     with db.get_conn() as conn:
         conn.execute(
             """INSERT INTO recommendation_outcomes
-            (recommendation_id,horizon_sessions,evaluated_on,entry_price,exit_price,return_pct,outcome)
-            VALUES (?,?,?,?,?,?,?)
+            (recommendation_id,horizon_sessions,evaluated_on,entry_price,exit_price,return_pct,
+             benchmark_return_pct,excess_return_pct,max_drawdown_pct,annualized_volatility_pct,sharpe_ratio,outcome)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(recommendation_id,horizon_sessions) DO UPDATE SET
             evaluated_on=excluded.evaluated_on,entry_price=excluded.entry_price,
-            exit_price=excluded.exit_price,return_pct=excluded.return_pct,outcome=excluded.outcome""",
+            exit_price=excluded.exit_price,return_pct=excluded.return_pct,
+            benchmark_return_pct=excluded.benchmark_return_pct,excess_return_pct=excluded.excess_return_pct,
+            max_drawdown_pct=excluded.max_drawdown_pct,
+            annualized_volatility_pct=excluded.annualized_volatility_pct,
+            sharpe_ratio=excluded.sharpe_ratio,outcome=excluded.outcome""",
             (recommendation_id, horizon, result["evaluated_on"], result["entry_price"],
-             result["exit_price"], result["return_pct"], result["outcome"]),
+             result["exit_price"], result["return_pct"], result.get("benchmark_return_pct"),
+             result.get("excess_return_pct"), result.get("max_drawdown_pct"),
+             result.get("annualized_volatility_pct"), result.get("sharpe_ratio"), result["outcome"]),
         )
     return True
 
@@ -231,6 +287,11 @@ def outcome_summary() -> list[dict]:
         return conn.execute(
             """SELECT r.strategy,r.model_name,o.horizon_sessions,COUNT(*) AS evaluated,
             AVG(o.return_pct) AS avg_return,
+            AVG(o.benchmark_return_pct) AS avg_benchmark_return,
+            AVG(o.excess_return_pct) AS avg_excess_return,
+            AVG(o.max_drawdown_pct) AS avg_max_drawdown,
+            AVG(o.annualized_volatility_pct) AS avg_annualized_volatility,
+            AVG(o.sharpe_ratio) AS avg_sharpe_ratio,
             SUM(CASE WHEN o.return_pct > 0 THEN 1 ELSE 0 END) AS positive_count
             FROM recommendation_outcomes o JOIN recommendation_ledger r
             ON r.id=o.recommendation_id
