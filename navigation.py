@@ -13,16 +13,27 @@ PAGES = [
     ("pages/12_Market_Intelligence.py", "Market Intelligence", "🧠"),
 ]
 
+
 def hide_sidebar():
+    """Hide Streamlit's sidebar and keep the app in its dark visual mode."""
     st.markdown(
         """
         <style>
-        /* Hide the complete Streamlit sidebar, including its navigation and controls. */
-        div[data-testid="stSidebar"],
-        section[data-testid="stSidebar"],
+        :root { color-scheme: dark; }
+        html, body, [data-testid="stAppViewContainer"], .stApp {
+            background: #0b0f19 !important;
+            color: #e6edf3 !important;
+        }
+        [data-testid="stHeader"] {
+            background: #0b0f19 !important;
+        }
+
+        /* Remove the sidebar itself, its navigation, and every collapse handle. */
         [data-testid="stSidebar"],
-        [data-testid="stSidebarContent"],
+        section[data-testid="stSidebar"],
+        div[data-testid="stSidebar"],
         [data-testid="stSidebarNav"],
+        [data-testid="stSidebarContent"],
         [data-testid="stSidebarUserContent"] {
             display: none !important;
             visibility: hidden !important;
@@ -30,36 +41,51 @@ def hide_sidebar():
             min-width: 0 !important;
             max-width: 0 !important;
             flex: 0 0 0 !important;
-            transform: translateX(-100%) !important;
+            transform: translateX(-110%) !important;
         }
         [data-testid="stSidebarCollapseButton"],
         [data-testid="collapsedControl"],
         [data-testid="stSidebarCollapsedControl"],
-        header button[kind="header"] {
+        button[kind="header"] {
             display: none !important;
             visibility: hidden !important;
         }
-        /* Let the main page use the full viewport after the sidebar is removed. */
+
+        /* Expand the main content to the full viewport. */
         [data-testid="stAppViewContainer"] > .main,
         section.main {
             margin-left: 0 !important;
             width: 100% !important;
         }
         [data-testid="stAppViewContainer"] .main .block-container {
-            max-width: 1500px; padding-top: 1.35rem;
+            max-width: 1500px;
+            padding-top: 1.35rem;
         }
+
+        /* Restrained dashboard navigation: clear clickable cards, no gradients. */
         [data-testid="stPageLink"] a {
-            display: flex; align-items: center; min-height: 58px;
-            padding: .8rem 1rem; border: 1px solid rgba(128,128,128,.24);
-            border-radius: 12px; background: rgba(128,128,128,.045);
-            text-decoration: none !important; transition: border-color .15s ease, background .15s ease;
+            display: flex;
+            align-items: center;
+            min-height: 54px;
+            padding: .75rem .95rem;
+            border: 1px solid #303b4b;
+            border-radius: 10px;
+            background: #111827;
+            color: #e6edf3 !important;
+            text-decoration: none !important;
+            transition: border-color .15s ease, background .15s ease;
         }
         [data-testid="stPageLink"] a:hover {
-            border-color: rgba(22,163,74,.7); background: rgba(22,163,74,.07);
+            border-color: #4b83c3;
+            background: #172235;
+        }
+        [data-testid="stMarkdown"], [data-testid="stCaptionContainer"] {
+            color: #c9d1d9;
         }
         @media (max-width: 640px) {
             [data-testid="stAppViewContainer"] .main .block-container {
-                padding-left: .85rem; padding-right: .85rem;
+                padding-left: .85rem;
+                padding-right: .85rem;
             }
         }
         </style>
@@ -67,9 +93,11 @@ def hide_sidebar():
         unsafe_allow_html=True,
     )
 
+
 def render_page_header():
     hide_sidebar()
     st.page_link("app.py", label="Dashboard", icon="🏠")
+
 
 def _render_link_group(title, entries, columns=2):
     st.markdown(f"#### {title}")
@@ -77,6 +105,7 @@ def _render_link_group(title, entries, columns=2):
     for index, (path, label, icon) in enumerate(entries):
         with cols[index % columns]:
             st.page_link(path, label=label, icon=icon, use_container_width=True)
+
 
 def render_dashboard_navigation():
     hide_sidebar()
