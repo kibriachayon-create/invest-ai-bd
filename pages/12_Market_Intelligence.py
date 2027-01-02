@@ -21,6 +21,11 @@ if prices is None or prices.empty:
     st.warning("No market price feed is available. Try again when BDShare recovers.")
     st.stop()
 prices=prices.copy()
+if "price_source" in prices.columns:
+    prices=prices[prices["price_source"].astype(str).str.lower().eq("current trade feed")].copy()
+if prices.empty:
+    st.warning("Only fallback/unverified prices are available. Market breadth, live rankings and price-based recommendations are disabled until the current trade feed returns.")
+    st.stop()
 prices["symbol"]=prices["symbol"].astype(str).str.upper().str.strip()
 prices["ltp"]=pd.to_numeric(prices.get("ltp"),errors="coerce")
 prices=prices[prices["symbol"].ne("")].drop_duplicates("symbol",keep="last")
