@@ -716,9 +716,15 @@ prices["price_source"] = (
 )
 
 positive_prices = prices[prices["ltp"].notna() & prices["ltp"].gt(0)].copy()
+if positive_prices.empty:
+    st.error("The provider returned rows, but none contains a valid positive price. Market values are unavailable.")
+    st.stop()
+
 current_feed_prices = positive_prices[
     positive_prices["price_source"].str.lower().eq("current trade feed")
 ].copy()
+if current_feed_prices.empty:
+    st.warning("No verified current-trade prices are available. Fallback prices are shown for diagnostics only; recommendations and trusted portfolio marks are disabled.")
 
 # Portfolio context and AI calculations receive only current-feed prices.
 # Fallback prices remain visible as unverified diagnostics, never as trusted marks.
@@ -1372,11 +1378,11 @@ else:
 
             market_summary = {}
             try:
-                if isinstance(prices, pd.DataFrame) and not prices.empty:
-                    trade_sum = stock_helpers.to_num(prices["trade"]).sum() if "trade" in prices.columns else None
-                    vol_sum = stock_helpers.to_num(prices["volume"]).sum() if "volume" in prices.columns else None
-                    val_sum = stock_helpers.to_num(prices["value"]).sum() if "value" in prices.columns else None
-                    chg = stock_helpers.to_num(prices["change"]) if "change" in prices.columns else pd.Series(dtype=float)
+                if isinstance(current_feed_prices, pd.DataFrame) and not current_feed_prices.empty:
+                    trade_sum = stock_helpers.to_num(current_feed_prices["trade"]).sum() if "trade" in current_feed_prices.columns else None
+                    vol_sum = stock_helpers.to_num(current_feed_prices["volume"]).sum() if "volume" in current_feed_prices.columns else None
+                    val_sum = stock_helpers.to_num(current_feed_prices["value"]).sum() if "value" in current_feed_prices.columns else None
+                    chg = stock_helpers.to_num(current_feed_prices["change"]) if "change" in current_feed_prices.columns else pd.Series(dtype=float)
                     market_summary = {
                         "total_trades": int(trade_sum) if pd.notna(trade_sum) else None,
                         "total_volume": float(vol_sum) if pd.notna(vol_sum) else None,
