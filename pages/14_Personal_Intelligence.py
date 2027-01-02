@@ -19,6 +19,21 @@ from navigation import render_page_header
 def load_official_macro_data():
     return macro_data.fetch_official_macro_data()
 
+
+def build_official_macro_context():
+    sources = load_official_macro_data()
+    output = {}
+    for name, result in sources.items():
+        output[name] = {
+            "status": result.get("status"),
+            "url": result.get("url"),
+            "fetched_at": result.get("fetched_at"),
+            "rows": result["table"].head(15).to_dict("records") if result.get("status") == "LIVE_SOURCE" else [],
+            "error": result.get("error"),
+        }
+    return output
+
+
 db.init_db()
 intel.init_intelligence_schema()
 render_page_header()
@@ -316,6 +331,7 @@ with tabs[4]:
                 mandate_context = json.dumps(intel.load_profile(), ensure_ascii=False)
                 macro_rows = intel.list_economic_observations(limit=20)
                 macro_context = json.dumps(macro_rows, ensure_ascii=False, default=str)
+                official_macro_context = json.dumps(build_official_macro_context(), ensure_ascii=False, default=str)
                 prompt = (
                     "You are the user's cautious Bangladesh DSE investment research assistant. "
                     "Use the supplied portfolio and source-stamped macro observations. Never invent live prices, "
@@ -327,6 +343,7 @@ with tabs[4]:
                     + "\n\nMarket status: " + str(market_status)
                     + "\nMarket feed error: " + str(feed_error)
                     + "\nSource-stamped economic observations (may be manually entered): " + macro_context
+                    + "\n\nLatest fetched Bangladesh Bank source tables: " + official_macro_context
                 )
                 with st.spinner("Reviewing your portfolio context and question..."):
                     answer = call_provider("Groq", api_key, "openai/gpt-oss-120b", prompt, timeout=60)
@@ -353,6 +370,7 @@ with tabs[4]:
             ("Gemini", "gemini", "GEMINI_API_KEY", "gemini-3.8-flash", "GEMINI_MODEL"),
         ]
         macro_rows = intel.list_economic_observations(limit=20)
+        official_macro_context = json.dumps(build_official_macro_context(), ensure_ascii=False, default=str)
         prices, market_status, _, feed_error = get_market_snapshot()
         trusted_lookup = {}
         if not prices.empty and "price_source" in prices:
@@ -371,6 +389,7 @@ with tabs[4]:
             + "\n\nMarket status: " + str(market_status)
             + "\nMarket feed issue: " + str(feed_error)
             + "\nSource-stamped macro observations: " + json.dumps(macro_rows, ensure_ascii=False, default=str)
+            + "\nLatest fetched Bangladesh Bank source tables: " + official_macro_context
         )
         results = {}
         progress = st.progress(0)
