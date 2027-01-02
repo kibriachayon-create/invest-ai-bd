@@ -11,8 +11,14 @@ st.set_page_config(page_title="Personal Intelligence | INVEST-AI BD", page_icon=
 
 import db
 import intelligence_engine as intel
+import macro_data
 from common import get_history, get_market_snapshot
 from navigation import render_page_header
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_official_macro_data():
+    return macro_data.fetch_official_macro_data()
+
 db.init_db()
 intel.init_intelligence_schema()
 render_page_header()
@@ -222,7 +228,19 @@ with tabs[3]:
         "- [Bangladesh Bank National Summary Data Page (IMF SDDS)](https://www.bb.org.bd/econdata/nsdp/nsdp_bb.php)\n"
         "- [Bangladesh Bureau of Statistics](https://bbs.gov.bd/)"
     )
-    st.caption("Official source pages are linked directly. The app does not claim a live API connection to these sources. Import a reviewed CSV below to preserve the source, publication date and reference period.")
+    st.caption("Official Bangladesh Bank pages are fetched directly on demand and cached for one hour. Published periods may lag the fetch time; source status and page dates remain visible.")
+    if st.button("Refresh Official Bangladesh Bank Data"):
+        load_official_macro_data.clear()
+    with st.spinner("Loading official Bangladesh Bank macro tables..."):
+        official_macro = load_official_macro_data()
+    for source_name, source_result in official_macro.items():
+        with st.expander(f"{source_name} — {source_result['status']}", expanded=(source_name in ["Inflation", "USD/BDT Exchange Rate"])):
+            st.caption(f"Source: {source_result['url']} · Retrieved: {source_result['fetched_at']} · Tables detected: {source_result.get('tables_found', 0)}")
+            if source_result["status"] == "LIVE_SOURCE":
+                st.dataframe(source_result["table"], use_container_width=True, hide_index=True)
+            else:
+                st.warning(f"Official page unavailable: {source_result.get('error', 'Unknown retrieval error')}")
+    st.caption("Live retrieval means the official webpage was fetched successfully; it does not mean every indicator is updated daily or represents an intraday market quote.")
     template = pd.DataFrame(columns=["indicator","value","unit","period","source","source_url","observed_on","notes"])
     st.download_button("Download Macro Import CSV Template", template.to_csv(index=False).encode("utf-8"),
                        file_name="invest_ai_macro_import_template.csv", mime="text/csv")
