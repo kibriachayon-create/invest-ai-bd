@@ -139,7 +139,7 @@ if not ranked.empty:
                 continue
             try:
                 price = float(row.get("price"))
-                if price <= 0:
+                if pd.isna(price) or price <= 0:
                     skipped_count += 1
                     continue
                 thesis = (
