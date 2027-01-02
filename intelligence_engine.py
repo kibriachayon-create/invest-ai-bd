@@ -479,3 +479,81 @@ def personal_trading_summary() -> dict:
         },
         "method": "Weighted-average cost from recorded transactions; realised sell events are not necessarily independent trades.",
     }
+
+
+def historical_pattern_insights() -> list[dict]:
+    """Describe how saved recommendation evidence buckets have performed; no predictive claim."""
+    init_intelligence_schema()
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            """SELECT r.strategy,r.stance,r.evidence_json,o.horizon_sessions,
+                      o.return_pct,o.excess_return_pct
+               FROM recommendation_ledger r
+               JOIN recommendation_outcomes o ON o.recommendation_id=r.id"""
+        ).fetchall()
+    groups = {}
+    for row in rows:
+        try:
+            evidence = json.loads(row.get("evidence_json") or "[]")
+        except (TypeError, ValueError):
+            evidence = []
+        if isinstance(evidence, list):
+            source = evidence[0] if evidence and isinstance(evidence[0], dict) else {}
+        elif isinstance(evidence, dict):
+            source = evidence.get("score_row", evidence)
+        else:
+            source = {}
+        if not isinstance(source, dict):
+            source = {}
+        technical = source.get("technical") if isinstance(source.get("technical"), dict) else {}
+        features = {
+            "Technical Score": source.get("Technical Score", source.get("technical_score")),
+            "Fundamental Score": source.get("Fundamental Score", source.get("fundamental_score")),
+            "Combined Score": source.get("Combined", source.get("combined_score")),
+            "RSI": technical.get("rsi", source.get("RSI", source.get("rsi"))),
+            "Volume Ratio": technical.get("volume_ratio", source.get("Volume Ratio", source.get("volume_ratio"))),
+            "20-Session Return": technical.get("return_20", source.get("20-Session Return", source.get("return_20"))),
+        }
+        for feature, raw_value in features.items():
+            try:
+                value = float(raw_value)
+                if not math.isfinite(value):
+                    continue
+            except (TypeError, ValueError):
+                continue
+            if feature == "RSI":
+                bucket = "Oversold (<30)" if value < 30 else "Weak (30–45)" if value < 45 else "Neutral (45–60)" if value < 60 else "Strong (60–70)" if value < 70 else "Overbought (≥70)"
+            elif feature == "Volume Ratio":
+                bucket = "Low (<0.8x)" if value < 0.8 else "Normal (0.8–1.2x)" if value <= 1.2 else "High (>1.2x)"
+            elif feature == "20-Session Return":
+                bucket = "Negative" if value < 0 else "Positive" if value > 0 else "Flat"
+            else:
+                bucket = "Low (<40)" if value < 40 else "Developing (40–60)" if value < 60 else "Strong (60–80)" if value < 80 else "High (≥80)"
+            key = (row["strategy"], row["horizon_sessions"], feature, bucket)
+            item = groups.setdefault(key, {"n": 0, "returns": [], "excess": [], "correct": 0, "scored": 0})
+            ret = row.get("return_pct")
+            if ret is None:
+                continue
+            ret = float(ret)
+            item["n"] += 1
+            item["returns"].append(ret)
+            if row.get("excess_return_pct") is not None:
+                item["excess"].append(float(row["excess_return_pct"]))
+            stance = str(row.get("stance", "WATCH")).upper()
+            if stance in {"BUY", "HOLD", "SELL", "REDUCE", "AVOID"}:
+                item["scored"] += 1
+                if (stance in {"BUY", "HOLD"} and ret > 0) or (stance in {"SELL", "REDUCE", "AVOID"} and ret < 0):
+                    item["correct"] += 1
+    output = []
+    for (strategy, horizon, feature, bucket), item in groups.items():
+        output.append({
+            "strategy": strategy,
+            "horizon_sessions": horizon,
+            "feature": feature,
+            "bucket": bucket,
+            "sample_count": item["n"],
+            "average_return_pct": round(sum(item["returns"]) / item["n"], 3),
+            "average_excess_return_pct": round(sum(item["excess"]) / len(item["excess"]), 3) if item["excess"] else None,
+            "directional_accuracy_pct": round(item["correct"] / item["scored"] * 100, 1) if item["scored"] else None,
+        })
+    return sorted(output, key=lambda x: (x["strategy"], x["horizon_sessions"], x["feature"], x["bucket"]))
